@@ -1,0 +1,3792 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Outbound Packing &amp; Dispatch Dashboard</title>
+  <!-- xlsx-js-style (SheetJS + cell bold/border styling) for reading & writing Excel/CSV files -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
+  <!-- jsPDF + AutoTable for reliable vector PDF generation -->
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js"></script>
+
+  <style id="page-orientation-style">
+    @page {
+      size: A4 portrait;
+      margin: 8mm;
+    }
+  </style>
+
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --surface-soft: #f8fafc;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --text: #0f172a;
+      --text-muted: #64748b;
+      --primary: #2563eb;
+      --primary-dark: #1d4ed8;
+      --primary-soft: #eff6ff;
+      --emerald: #059669;
+      --emerald-dark: #047857;
+      --emerald-soft: #ecfdf5;
+      --amber: #d97706;
+      --amber-soft: #fffbeb;
+      --rose: #dc2626;
+      --rose-soft: #fef2f2;
+      --indigo: #4f46e5;
+      --indigo-soft: #eef2ff;
+      --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.06);
+      --shadow-md: 0 4px 16px rgba(15, 23, 42, 0.07);
+      --radius: 12px;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Top Navigation Bar */
+    .topbar {
+      background: linear-gradient(135deg, #0f172a 0%, #1e293b 55%, #1e3a8a 100%);
+      color: #fff;
+      padding: 14px 24px;
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.18);
+      position: sticky;
+      top: 0;
+      z-index: 50;
+    }
+
+    .topbar-inner {
+      max-width: 1320px;
+      margin: 0 auto;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-icon {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.14);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .brand p {
+      margin: 2px 0 0;
+      font-size: 12px;
+      color: #cbd5e1;
+    }
+
+    .top-badges {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 11px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      background: rgba(255, 255, 255, 0.1);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      color: #e2e8f0;
+    }
+
+    .status-pill.clickable {
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+
+    .status-pill.clickable:hover {
+      background: rgba(255, 255, 255, 0.2);
+    }
+
+    .status-pill .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #94a3b8;
+    }
+
+    .status-pill.ready {
+      background: rgba(16, 185, 129, 0.2);
+      border-color: rgba(52, 211, 153, 0.45);
+      color: #a7f3d0;
+    }
+
+    .status-pill.ready .dot {
+      background: #34d399;
+      box-shadow: 0 0 8px #34d399;
+    }
+
+    .status-pill.indigo {
+      background: rgba(99, 102, 241, 0.25);
+      border-color: rgba(165, 180, 252, 0.45);
+      color: #e0e7ff;
+    }
+
+    .status-pill.indigo .dot {
+      background: #818cf8;
+    }
+
+    /* Main Container */
+    .app-wrapper {
+      max-width: 1320px;
+      margin: 20px auto 44px;
+      padding: 0 18px;
+    }
+
+    /* Section Card */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow-sm);
+      padding: 18px 20px;
+      margin-bottom: 18px;
+    }
+
+    .card-header-flex {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    .card-title {
+      font-size: 13.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+      margin: 0 0 14px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .card-header-flex .card-title {
+      margin-bottom: 0;
+    }
+
+    /* Upload Dropzones */
+    .upload-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 16px;
+    }
+
+    .dropzone {
+      position: relative;
+      border: 2px dashed #cbd5e1;
+      border-radius: 12px;
+      padding: 16px 18px;
+      background: var(--surface-soft);
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .dropzone:hover,
+    .dropzone.dragover {
+      border-color: var(--primary);
+      background: var(--primary-soft);
+    }
+
+    .dropzone.loaded {
+      border-style: solid;
+      border-color: var(--emerald);
+      background: var(--emerald-soft);
+    }
+
+    .dropzone input[type="file"] {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      cursor: pointer;
+    }
+
+    .dz-icon {
+      width: 44px;
+      height: 44px;
+      border-radius: 10px;
+      background: #e2e8f0;
+      color: #475569;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      transition: all 0.2s;
+    }
+
+    .dropzone:hover .dz-icon {
+      background: #dbeafe;
+      color: var(--primary);
+    }
+
+    .dropzone.loaded .dz-icon {
+      background: #d1fae5;
+      color: var(--emerald);
+    }
+
+    .dz-info {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .dz-title {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 3px;
+    }
+
+    .dz-sub {
+      font-size: 12.5px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .dropzone.loaded .dz-sub {
+      color: var(--emerald-dark);
+      font-weight: 600;
+    }
+
+    /* Filter Bar under Upload */
+    .omega-filter-bar {
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .omega-toggle-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      color: #1e293b;
+      cursor: pointer;
+      margin: 0;
+    }
+
+    .omega-toggle-label input[type="checkbox"] {
+      width: 16px;
+      height: 16px;
+      accent-color: var(--primary);
+      cursor: pointer;
+    }
+
+    .omega-stats-note {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    /* Supplier TO Dashboard Section */
+    .supplier-section {
+      display: none;
+    }
+
+    .supplier-toolbar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .supplier-search {
+      width: 260px !important;
+      padding: 7px 12px !important;
+      font-size: 13px !important;
+    }
+
+    .supplier-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+      gap: 14px;
+      max-height: 430px;
+      overflow-y: auto;
+      padding: 2px;
+    }
+
+    .supplier-card {
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      background: var(--surface-soft);
+      padding: 13px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+
+    .supplier-card.has-selected {
+      border-color: var(--primary);
+      background: #f8fbff;
+      box-shadow: 0 2px 10px rgba(37, 99, 235, 0.08);
+    }
+
+    .supplier-card.unmatched {
+      border-color: #fde68a;
+      background: #fffbeb;
+    }
+
+    .supplier-card-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+    }
+
+    .supplier-name {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--text);
+      line-height: 1.3;
+    }
+
+    .supplier-loc {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-top: 2px;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .supplier-badges {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-shrink: 0;
+    }
+
+    .to-count-pill {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: #e2e8f0;
+      color: #334155;
+      white-space: nowrap;
+    }
+
+    .to-count-pill.selected {
+      background: var(--primary);
+      color: #fff;
+    }
+
+    .supplier-actions {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+      padding-bottom: 6px;
+      border-bottom: 1px dashed var(--border-strong);
+    }
+
+    .supplier-meta-small {
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+
+    .supplier-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      max-height: 118px;
+      overflow-y: auto;
+    }
+
+    .to-chip {
+      font-size: 12px;
+      font-weight: 500;
+      padding: 4px 9px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: #fff;
+      color: #334155;
+      cursor: pointer;
+      user-select: none;
+      transition: all 0.15s;
+    }
+
+    .to-chip:hover {
+      border-color: var(--primary);
+      background: var(--primary-soft);
+      color: var(--primary-dark);
+    }
+
+    .to-chip.active {
+      background: var(--primary);
+      color: #fff;
+      border-color: var(--primary);
+      box-shadow: 0 2px 6px rgba(37, 99, 235, 0.25);
+    }
+
+    /* Workspace 2-Column Layout */
+    .workspace-grid {
+      display: grid;
+      grid-template-columns: 1.3fr 1fr;
+      gap: 18px;
+      margin-bottom: 18px;
+    }
+
+    @media (max-width: 960px) {
+      .workspace-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .workspace-grid .card {
+      margin-bottom: 0;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Form Inputs */
+    .field-group {
+      margin-bottom: 12px;
+    }
+
+    .field-group:last-child {
+      margin-bottom: 0;
+    }
+
+    .field-label-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 6px;
+      flex-wrap: wrap;
+    }
+
+    label {
+      display: block;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: #334155;
+      margin-bottom: 5px;
+    }
+
+    .field-label-row label {
+      margin-bottom: 0;
+    }
+
+    input[type="text"],
+    textarea,
+    select {
+      width: 100%;
+      padding: 9px 12px;
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      font-size: 13.5px;
+      font-family: inherit;
+      color: var(--text);
+      background: #fff;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+
+    textarea {
+      resize: vertical;
+      min-height: 92px;
+      font-family: "JetBrains Mono", Consolas, "Courier New", monospace;
+      font-size: 13px;
+      line-height: 1.45;
+    }
+
+    input[type="text"]:focus,
+    textarea:focus,
+    select:focus {
+      outline: none;
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+    }
+
+    /* Custom Date & Time Picker Wrapper (Type freely OR pick with Calendar/Clock) */
+    .picker-input-wrap {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .picker-input-wrap input[type="text"] {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .picker-icon-box {
+      position: relative;
+      width: 38px;
+      height: 37px;
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      background: var(--surface-soft);
+      color: #334155;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      cursor: pointer;
+      overflow: hidden;
+      transition: all 0.15s;
+    }
+
+    .picker-icon-box:hover {
+      background: var(--primary-soft);
+      border-color: var(--primary);
+      color: var(--primary-dark);
+    }
+
+    .picker-icon-box input[type="date"],
+    .picker-icon-box input[type="time"] {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      opacity: 0;
+      cursor: pointer;
+      border: none;
+      margin: 0;
+      padding: 0;
+    }
+
+    .mini-actions {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .mini-btn {
+      border: 1px solid var(--border-strong);
+      background: var(--surface-soft);
+      color: #334155;
+      border-radius: 6px;
+      padding: 4px 10px;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .mini-btn:hover {
+      background: #e2e8f0;
+      color: #0f172a;
+    }
+
+    .mini-btn.primary-tint {
+      background: var(--primary-soft);
+      border-color: #bfdbfe;
+      color: var(--primary-dark);
+    }
+
+    .mini-btn.primary-tint:hover {
+      background: #dbeafe;
+    }
+
+    .to-paste-status {
+      margin-top: 6px;
+      font-size: 12px;
+      color: var(--text-muted);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .badge-ok { color: var(--emerald); font-weight: 600; }
+    .badge-warn { color: var(--amber); font-weight: 600; }
+
+    /* Step 2B: OBD & BOI Entry Subsection */
+    .boi-entry-box {
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+
+    .boi-entry-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+
+    .boi-entry-title {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #1e293b;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .boi-sync-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-muted);
+      margin: 0;
+      cursor: pointer;
+    }
+
+    .boi-sync-label input {
+      width: 14px;
+      height: 14px;
+      accent-color: var(--primary);
+      margin: 0;
+    }
+
+    .boi-table-scroll {
+      max-height: 220px;
+      overflow-y: auto;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--surface-soft);
+    }
+
+    .boi-entry-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+    }
+
+    .boi-entry-table thead th {
+      position: sticky;
+      top: 0;
+      background: #e2e8f0;
+      color: #1e293b;
+      font-weight: 700;
+      text-align: left;
+      padding: 6px 10px;
+      font-size: 11.5px;
+      border-bottom: 1px solid var(--border-strong);
+      z-index: 2;
+    }
+
+    .boi-entry-table tbody td {
+      padding: 5px 8px;
+      border-bottom: 1px solid var(--border);
+      background: #fff;
+      vertical-align: middle;
+    }
+
+    .boi-entry-table tbody tr:last-child td {
+      border-bottom: none;
+    }
+
+    .boi-input {
+      padding: 5px 8px !important;
+      font-size: 12.5px !important;
+      border-radius: 6px !important;
+      font-family: "JetBrains Mono", Consolas, monospace !important;
+    }
+
+    .boi-empty-hint {
+      padding: 14px;
+      text-align: center;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .form-row-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+
+    /* Action Buttons */
+    .actions-stack {
+      margin-top: auto;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 9px;
+    }
+
+    .btn {
+      border: none;
+      border-radius: 8px;
+      padding: 9px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      transition: all 0.15s ease;
+      white-space: nowrap;
+    }
+
+    .btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      color: #fff;
+      box-shadow: 0 2px 6px rgba(37, 99, 235, 0.28);
+      flex: 1 1 180px;
+    }
+    .btn-primary:hover:not(:disabled) {
+      background: var(--primary-dark);
+      transform: translateY(-1px);
+    }
+
+    .btn-emerald {
+      background: var(--emerald);
+      color: #fff;
+      box-shadow: 0 2px 6px rgba(5, 150, 105, 0.25);
+    }
+    .btn-emerald:hover:not(:disabled) {
+      background: var(--emerald-dark);
+      transform: translateY(-1px);
+    }
+
+    .btn-indigo {
+      background: var(--indigo);
+      color: #fff;
+      box-shadow: 0 2px 6px rgba(79, 70, 229, 0.25);
+    }
+    .btn-indigo:hover:not(:disabled) {
+      background: #4338ca;
+      transform: translateY(-1px);
+    }
+
+    .btn-teal {
+      background: #0d9488;
+      color: #fff;
+      box-shadow: 0 2px 6px rgba(13, 148, 136, 0.25);
+    }
+    .btn-teal:hover:not(:disabled) {
+      background: #0f766e;
+      transform: translateY(-1px);
+    }
+
+    .btn-dark {
+      background: #1e293b;
+      color: #fff;
+    }
+    .btn-dark:hover:not(:disabled) {
+      background: #0f172a;
+      transform: translateY(-1px);
+    }
+
+    .btn-outline {
+      background: #fff;
+      color: #334155;
+      border: 1px solid var(--border-strong);
+    }
+    .btn-outline:hover:not(:disabled) {
+      background: var(--surface-soft);
+    }
+
+    /* Alerts */
+    .alert {
+      margin-top: 12px;
+      padding: 10px 14px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 500;
+      display: none;
+    }
+    .alert-error { background: var(--rose-soft); border: 1px solid #fecaca; color: #991b1b; }
+    .alert-warn { background: var(--amber-soft); border: 1px solid #fde68a; color: #92400e; }
+    .alert-info { background: var(--primary-soft); border: 1px solid #bfdbfe; color: #1e40af; }
+
+    /* KPI Stats Bar */
+    .kpi-grid {
+      display: none;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+
+    .kpi-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+      box-shadow: var(--shadow-sm);
+      border-left: 4px solid var(--primary);
+    }
+
+    .kpi-card.green { border-left-color: var(--emerald); }
+    .kpi-card.amber { border-left-color: var(--amber); }
+    .kpi-card.indigo { border-left-color: #6366f1; }
+
+    .kpi-label {
+      font-size: 11.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+      margin-bottom: 4px;
+    }
+
+    .kpi-value {
+      font-size: 22px;
+      font-weight: 800;
+      color: var(--text);
+      letter-spacing: -0.02em;
+    }
+
+    .kpi-sub {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Document Preview Frame */
+    .preview-shell {
+      display: none;
+      background: #e2e8f0;
+      border: 1px solid #cbd5e1;
+      border-radius: var(--radius);
+      padding: 18px;
+    }
+
+    .preview-toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+
+    .report-tabs {
+      display: inline-flex;
+      background: #cbd5e1;
+      padding: 4px;
+      border-radius: 10px;
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+
+    .report-tab {
+      border: none;
+      background: transparent;
+      color: #334155;
+      padding: 8px 14px;
+      border-radius: 7px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .report-tab.active {
+      background: #ffffff;
+      color: var(--primary-dark);
+      box-shadow: 0 1px 4px rgba(15, 23, 42, 0.12);
+    }
+
+    .preview-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .preview-scroll {
+      overflow-x: auto;
+    }
+
+    /* ==========================================
+       PRINTABLE A4 SHEET (Clean Black & White)
+       ========================================== */
+    .sheet-wrapper {
+      display: none;
+    }
+
+    .sheet-wrapper.active-sheet {
+      display: block;
+    }
+
+    .sheet-container {
+      background: #ffffff;
+      box-shadow: var(--shadow-md);
+      padding: 14px;
+      color: #000000;
+      font-family: Arial, "Segoe UI", sans-serif;
+      margin: 0 auto;
+    }
+
+    .doc-main-title {
+      text-align: center;
+      font-size: 17px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      padding: 6px 8px 4px;
+      border: 1.5px solid #000;
+      border-bottom: none;
+      background: #e2e8f0;
+      color: #000;
+    }
+
+    .doc-supplier-sub {
+      text-align: center;
+      font-size: 13.5px;
+      font-weight: 700;
+      padding: 3px 8px 5px;
+      border-left: 1.5px solid #000;
+      border-right: 1.5px solid #000;
+      background: #f8fafc;
+      color: #000;
+    }
+
+    .summary-banner {
+      border: 1.5px solid #000;
+      padding: 6px 10px;
+      margin-bottom: 8px;
+      background: #f8fafc;
+    }
+
+    .summary-top-line {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px 18px;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #000;
+    }
+
+    .summary-top-line .loc-name {
+      font-size: 13.5px;
+    }
+
+    .summary-meta-items {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 14px;
+      align-items: center;
+    }
+
+    .summary-pill {
+      white-space: nowrap;
+    }
+
+    .material-summary-wrap {
+      margin-bottom: 10px;
+    }
+
+    .material-summary-title {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      margin-bottom: 3px;
+      color: #000;
+    }
+
+    .mat-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 11px;
+    }
+
+    .mat-table th,
+    .mat-table td {
+      border: 1px solid #000;
+      padding: 3.5px 6px;
+      text-align: left;
+      vertical-align: middle;
+    }
+
+    .mat-table th {
+      background: #e2e8f0;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .mat-table td.nowrap {
+      white-space: nowrap;
+    }
+
+    .mat-table td.wrap-cell {
+      white-space: normal;
+      word-break: break-word;
+    }
+
+    .mat-table td.num,
+    .mat-table th.num {
+      text-align: right;
+      white-space: nowrap;
+    }
+
+    .mat-table tr.mat-total-row td {
+      font-weight: 700;
+      background: #f1f5f9;
+    }
+
+    .picking-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 10.5px;
+      color: #000;
+      table-layout: auto;
+    }
+
+    .picking-table thead {
+      display: table-header-group;
+    }
+
+    .picking-table th,
+    .picking-table td {
+      border: 1px solid #000;
+      padding: 2.5px 4px;
+      vertical-align: middle;
+      white-space: nowrap;
+    }
+
+    .picking-table th {
+      background: #d9d9d9;
+      font-weight: 700;
+      text-align: left;
+      font-size: 10.5px;
+    }
+
+    .picking-table td.num,
+    .picking-table th.num {
+      text-align: right;
+    }
+
+    .picking-table td.center,
+    .picking-table th.center {
+      text-align: center;
+    }
+
+    .picking-table tr {
+      page-break-inside: avoid;
+      break-inside: avoid;
+    }
+
+    /* Bold rows where CHECK column contains 'x' */
+    .picking-table tr.row-checked td {
+      font-weight: 700;
+    }
+
+    /* Material Subtotal Row in Supplier Packing List */
+    .picking-table tr.mat-subtotal-row td {
+      font-weight: 700;
+      background: #e2e8f0;
+      border-top: 1.5px solid #000;
+      border-bottom: 1.5px solid #000;
+      padding: 3.5px 4px;
+    }
+
+    .picking-table tr.blank-row td {
+      height: 11px;
+      border: 1px solid #000;
+      background: #ffffff;
+      padding: 0;
+    }
+
+    .col-check {
+      min-width: 28px;
+    }
+
+    /* Modal for OMEGA 2 Codes Manager */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.55);
+      backdrop-filter: blur(2px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+      padding: 16px;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal-card {
+      background: #fff;
+      border-radius: 14px;
+      max-width: 620px;
+      width: 100%;
+      box-shadow: 0 20px 50px rgba(15, 23, 42, 0.25);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      max-height: 90vh;
+    }
+
+    .modal-header {
+      padding: 14px 18px;
+      background: #0f172a;
+      color: #fff;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .modal-header h3 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 700;
+    }
+
+    .modal-close {
+      background: transparent;
+      border: none;
+      color: #cbd5e1;
+      font-size: 20px;
+      cursor: pointer;
+      line-height: 1;
+    }
+
+    .modal-body {
+      padding: 16px 18px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .modal-footer {
+      padding: 12px 18px;
+      border-top: 1px solid var(--border);
+      background: var(--surface-soft);
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    /* Print Mode Overrides */
+    @media print {
+      body {
+        margin: 0;
+        padding: 0;
+        background: #fff;
+      }
+
+      .no-print {
+        display: none !important;
+      }
+
+      .app-wrapper {
+        max-width: 100%;
+        margin: 0;
+        padding: 0;
+      }
+
+      .preview-shell {
+        display: block !important;
+        background: #fff;
+        border: none;
+        padding: 0;
+      }
+
+      .preview-scroll {
+        overflow: visible;
+      }
+
+      .sheet-container {
+        border: none;
+        box-shadow: none;
+        padding: 0;
+      }
+
+      .doc-main-title,
+      .doc-supplier-sub,
+      .summary-banner,
+      .picking-table th,
+      .picking-table tr.mat-subtotal-row td,
+      .mat-table th,
+      .mat-table tr.mat-total-row td {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Top Navigation Bar -->
+  <header class="topbar no-print">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-icon">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
+            <polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
+            <line x1="12" y1="22.08" x2="12" y2="12"></line>
+          </svg>
+        </div>
+        <div>
+          <h1>Outbound Packing &amp; Dispatch Dashboard</h1>
+          <p>File 1 (Delivery) &harr; File 2 (D.Bin) &bull; OMEGA 2 Filter &bull; TO / OBD / BOI Mapping &amp; Dual Reports</p>
+        </div>
+      </div>
+
+      <div class="top-badges">
+        <div class="status-pill" id="topPill1">
+          <span class="dot"></span>
+          <span>File 1: Waiting</span>
+        </div>
+        <div class="status-pill" id="topPill2">
+          <span class="dot"></span>
+          <span>File 2: Waiting</span>
+        </div>
+        <div class="status-pill indigo clickable" id="topPillOmega2" title="Click to manage or import OMEGA 2 Material Short Codes">
+          <span class="dot"></span>
+          <span id="omega2PillText">OMEGA 2: Active</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="app-wrapper">
+    <!-- Step 1: Upload Files -->
+    <section class="card no-print">
+      <h2 class="card-title">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+        Step 1 &mdash; Upload Database Files (Click or Drag &amp; Drop)
+      </h2>
+
+      <div class="upload-grid">
+        <div class="dropzone" id="dropFile1">
+          <input type="file" id="file1Input" accept=".xlsx,.xls,.csv,.xlsb" />
+          <div class="dz-icon">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+          </div>
+          <div class="dz-info">
+            <div class="dz-title">1. OUTBOUND File (.xlsx / .csv)</div>
+            <div class="dz-sub" id="file1Status">Delivery, Ship-to Party, Location, Material &amp; Batch</div>
+          </div>
+        </div>
+
+        <div class="dropzone" id="dropFile2">
+          <input type="file" id="file2Input" accept=".xlsx,.xls,.csv,.xlsb" />
+          <div class="dz-icon">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+          </div>
+          <div class="dz-info">
+            <div class="dz-title">2. OPEN TO REPORT (.xlsx / .csv)</div>
+            <div class="dz-sub" id="file2Status">TO Num, TO Item, S.Typ, Material, S.Bin, HU, D.Bin, Qty, BATCH NO</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="omega-filter-bar">
+        <div style="display:flex; align-items:center; gap:14px; flex-wrap:wrap;">
+          <label class="omega-toggle-label">
+            <input type="checkbox" id="omega2FilterToggle" checked />
+            <span>Filter OMEGA 2 Materials Only (using Material prefix Short Codes)</span>
+          </label>
+          <span class="omega-stats-note" id="omegaFilterNote">Only rows whose Material starts with an OMEGA 2 code will be included.</span>
+        </div>
+        <button type="button" class="mini-btn primary-tint" id="openOmegaModalBtn">
+          Manage / Import OMEGA 2 Codes (<span id="omegaCodeCountLabel">0</span>)
+        </button>
+      </div>
+    </section>
+
+    <!-- Step 2A: Supplier-Wise TO Picker Dashboard -->
+    <section class="card supplier-section no-print" id="supplierSection">
+      <div class="card-header-flex">
+        <h2 class="card-title">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          Step 2A &mdash; Pick TOs by Supplier (Name &amp; Location)
+        </h2>
+        <div class="supplier-toolbar">
+          <span style="font-size:12px; font-weight:600; color:var(--text-muted);" id="supplierSummaryText">0 Suppliers</span>
+          <input type="text" class="supplier-search" id="supplierSearchInput" placeholder="Search supplier, location, or TO..." />
+        </div>
+      </div>
+
+      <div class="supplier-grid" id="supplierGrid"></div>
+    </section>
+
+    <!-- Step 2B & 3: Selected TOs + OBD/BOI Numbers & Dispatch Details -->
+    <section class="workspace-grid no-print">
+      <!-- Left: Paste TO Numbers + Enter BOI Numbers -->
+      <div class="card">
+        <h2 class="card-title">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+          Step 2B &mdash; Selected / Pasted TO Number List &amp; OBD / BOI Numbers
+        </h2>
+
+        <div class="field-group">
+          <div class="field-label-row">
+            <label for="toNumbersInput">Click Supplier TOs above or Paste Excel Column (Ctrl+V) &mdash; Leading 00s auto-matched</label>
+            <div class="mini-actions">
+              <button type="button" class="mini-btn" id="pasteClipboardBtn">Paste Clipboard</button>
+              <button type="button" class="mini-btn" id="cleanToBtn">Clean List</button>
+              <button type="button" class="mini-btn" id="clearToBtn">Clear</button>
+            </div>
+          </div>
+          <textarea id="toNumbersInput" placeholder="Pick TOs from the Supplier cards above, or paste TO numbers from Excel (Ctrl+V)... Leading 00 zeros are automatically matched."></textarea>
+          <div class="to-paste-status" id="toPasteStatus">0 TO numbers selected</div>
+        </div>
+
+        <!-- OBD & BOI Number Entry Area -->
+        <div class="boi-entry-box">
+          <div class="boi-entry-header">
+            <div class="boi-entry-title">
+              <span>Add BOI Numbers (Selected TO &amp; OBD List)</span>
+            </div>
+            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+              <label class="boi-sync-label" title="When enabled, typing a BOI Number for an OBD automatically fills all TOs sharing that same OBD">
+                <input type="checkbox" id="syncSameObdBoi" checked />
+                <span>Same BOI for same OBD</span>
+              </label>
+              <button type="button" class="mini-btn" id="clearBoiBtn">Clear BOIs</button>
+            </div>
+          </div>
+
+          <div class="boi-table-scroll">
+            <table class="boi-entry-table">
+              <thead>
+                <tr>
+                  <th style="width: 28%;">TO Number</th>
+                  <th style="width: 28%;">OBD Number</th>
+                  <th style="width: 44%;">BOI Number</th>
+                </tr>
+              </thead>
+              <tbody id="boiEntryBody">
+                <tr>
+                  <td colspan="3" class="boi-empty-hint">Select or paste TO numbers above to add OBD &amp; BOI numbers.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: Metadata & Actions -->
+      <div class="card">
+        <h2 class="card-title">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+          Step 3 &mdash; Dispatch Details &amp; Generate
+        </h2>
+
+        <div class="form-row-2">
+          <div class="field-group">
+            <label for="refInput">Reference Number</label>
+            <input type="text" id="refInput" placeholder="e.g. AS20264185" />
+          </div>
+          <div class="field-group">
+            <label for="orientationSelect">Page Orientation</label>
+            <select id="orientationSelect">
+              <option value="portrait">A4 Portrait</option>
+              <option value="landscape">A4 Landscape</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="field-group">
+            <label for="dateInput">Date (Type or Pick)</label>
+            <div class="picker-input-wrap">
+              <input type="text" id="dateInput" placeholder="DD/MM/YYYY" />
+              <div class="picker-icon-box" id="datePickerBox" title="Pick Date from Calendar">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                <input type="date" id="datePicker" aria-label="Pick Date" />
+              </div>
+            </div>
+          </div>
+          <div class="field-group">
+            <label for="timeInput">Time (Type or Pick)</label>
+            <div class="picker-input-wrap">
+              <input type="text" id="timeInput" placeholder="e.g. 4.30 pm" />
+              <div class="picker-icon-box" id="timePickerBox" title="Pick Time">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                <input type="time" id="timePicker" aria-label="Pick Time" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div style="margin-bottom: 12px;">
+          <button type="button" class="mini-btn" id="refreshTimeBtn">Reset Date &amp; Time to Now</button>
+        </div>
+
+        <div class="actions-stack">
+          <button class="btn btn-primary" id="generateBtn">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+            Generate Both Reports
+          </button>
+          <button class="btn btn-dark" id="quickPrintBtn" disabled>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+            Print Active
+          </button>
+        </div>
+
+        <div class="alert alert-error" id="errorBox"></div>
+        <div class="alert alert-warn" id="warnBox"></div>
+        <div class="alert alert-info" id="infoBox"></div>
+      </div>
+    </section>
+
+    <!-- Live KPI Summary Row -->
+    <section class="kpi-grid no-print" id="kpiGrid">
+      <div class="kpi-card">
+        <div class="kpi-label">Ship-to Party &amp; Location</div>
+        <div class="kpi-value" style="font-size: 16px; line-height: 1.3;" id="kpiParty">-</div>
+        <div class="kpi-sub" id="kpiObds">0 OBDs</div>
+      </div>
+      <div class="kpi-card green">
+        <div class="kpi-label">Total Roll Count (OMEGA 2)</div>
+        <div class="kpi-value" id="kpiRolls">0</div>
+        <div class="kpi-sub">Total HU lines</div>
+      </div>
+      <div class="kpi-card indigo">
+        <div class="kpi-label">Total Quantity</div>
+        <div class="kpi-value" id="kpiQty">0</div>
+        <div class="kpi-sub">Sum of HU / TO Qty</div>
+      </div>
+      <div class="kpi-card amber">
+        <div class="kpi-label">Unique Materials &amp; S.Bins</div>
+        <div class="kpi-value" id="kpiMatBin">0 / 0</div>
+        <div class="kpi-sub">Materials / Storage Bins</div>
+      </div>
+    </section>
+
+    <!-- Printable Document Preview -->
+    <section class="preview-shell" id="previewShell">
+      <div class="preview-toolbar no-print">
+        <div class="report-tabs">
+          <button type="button" class="report-tab active" data-tab="omega" id="tabOmegaBtn">
+            1. Omega Line Packing List
+          </button>
+          <button type="button" class="report-tab" data-tab="supplier" id="tabSupplierBtn">
+            2. Supplier Packing List (Material + Batch)
+          </button>
+        </div>
+
+        <div class="preview-actions">
+          <span style="font-size: 12px; font-weight: 600; color: #475569; margin-right: 4px;" id="previewMetaCount"></span>
+          <button class="btn btn-dark" id="printActiveBtn">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+            Print Current
+          </button>
+          <button class="btn btn-emerald" id="pdfOmegaBtn">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            Omega Line PDF
+          </button>
+          <button class="btn btn-teal" id="excelOmegaBtn">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+            Omega Line Excel (.xlsx)
+          </button>
+          <button class="btn btn-indigo" id="pdfSupplierBtn">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            Supplier List PDF
+          </button>
+          <button class="btn btn-emerald" id="excelSupplierBtn">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+            Supplier List Excel (.xlsx)
+          </button>
+        </div>
+      </div>
+
+      <div class="preview-scroll">
+        <!-- SHEET 1: OMEGA LINE PACKING LIST -->
+        <div class="sheet-wrapper active-sheet" id="sheetOmegaWrapper">
+          <div class="sheet-container" id="printableSheetOmega">
+            <div class="doc-main-title">OMEGA LINE PACKING LIST</div>
+            <div class="doc-supplier-sub" id="omegaSupplierHeading"></div>
+            <div class="summary-banner" id="omegaSummaryBanner"></div>
+            <div class="material-summary-wrap" id="omegaMaterialSummaryWrap"></div>
+            <table class="picking-table">
+              <thead>
+                <tr>
+                  <th>TO Num</th>
+                  <th class="center">TO Item</th>
+                  <th>Material</th>
+                  <th class="center">S.Typ</th>
+                  <th>S.Bin</th>
+                  <th>HU</th>
+                  <th class="num">TO quantity</th>
+                  <th class="center col-check">CHECK</th>
+                  <th>D.Bin</th>
+                  <th class="num">HU quantity</th>
+                </tr>
+              </thead>
+              <tbody id="omegaTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- SHEET 2: SUPPLIER PACKING LIST -->
+        <div class="sheet-wrapper" id="sheetSupplierWrapper">
+          <div class="sheet-container" id="printableSheetSupplier">
+            <div class="doc-main-title" id="supplierMainTitle">SUPPLIER PACKING LIST</div>
+            <div class="doc-supplier-sub" id="supplierSubHeading"></div>
+            <div class="summary-banner" id="supplierSummaryBanner"></div>
+            <div class="material-summary-wrap" id="supplierMaterialSummaryWrap"></div>
+            <table class="picking-table">
+              <thead>
+                <tr>
+                  <th>TO Num</th>
+                  <th class="center">TO Item</th>
+                  <th>Material</th>
+                  <th class="center">S.Typ</th>
+                  <th>HU</th>
+                  <th class="num">TO quantity</th>
+                  <th class="center col-check">CHECK</th>
+                  <th>D.Bin</th>
+                  <th class="num">HU quantity</th>
+                  <th>Batch</th>
+                </tr>
+              </thead>
+              <tbody id="supplierTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- OMEGA 2 Short Codes Manager Modal -->
+  <div class="modal-backdrop no-print" id="omegaModal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>OMEGA 2 Material Short Codes (Prefix Filter)</h3>
+        <button type="button" class="modal-close" id="closeOmegaModalBtn">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p style="margin:0; font-size:13px; color:#334155;">
+          Any row in File 2 whose <strong>Material</strong> starts with one of these Short Codes is treated as <strong>OMEGA 2</strong>.
+          You can also upload your Master Short Code Excel/CSV directly (reads column <code>SHORT CO</code> where <code>WH</code> = <code>OMEGA 2</code>).
+        </p>
+
+        <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+          <label class="btn btn-outline" style="margin:0; position:relative; overflow:hidden;">
+            Import Master Excel / CSV
+            <input type="file" id="omegaMasterFileInput" accept=".xlsx,.xls,.csv,.xlsb" style="position:absolute; inset:0; opacity:0; cursor:pointer;" />
+          </label>
+          <button type="button" class="btn btn-outline" id="resetOmegaCodesBtn">Reset Default Codes</button>
+          <span style="font-size:12px; color:#64748b;" id="omegaImportStatus"></span>
+        </div>
+
+        <div>
+          <label for="omegaCodesTextarea">OMEGA 2 Short Codes (comma, space, or newline separated):</label>
+          <textarea id="omegaCodesTextarea" style="min-height:180px;"></textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" id="cancelOmegaModalBtn">Cancel</button>
+        <button type="button" class="btn btn-primary" style="flex:0;" id="saveOmegaCodesBtn">Save &amp; Apply Filter</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Built-in OMEGA 2 Short Codes (from WH = OMEGA 2 in master sheet)
+    const DEFAULT_OMEGA2_CODES = [
+      // LACE
+      "BA00","BAAD","BABA","BABI","BABR","BACO","BAFO","BAIL","BAJH","BAMX","BANO","BAPE","BAPS","BARE","BARL","BASC","BASI","BATD","BATN","BAUO",
+      "BZ00","BZAD","BZBR","BZCD","BZIL","BZMX","BZNO","BZPG","BZPS","BZSI","BZTD","BZTN","BZUO",
+      "KBAN","KBZP","KBZO","KBZD","KBAM","KBAO","KBAA","KBZN","KB00","KBMX","ZBMX","ZZNO",
+      // CUP
+      "CO00","CO0U","COOU","CORJ","CORD","COKA","COSO","CO50","COST","CO57","COS9","CO59","COAX","KCOB",
+      // FABRIC
+      "F000","FO00","FOAN","FOFH","FOJL","FOTB","FOTI","FOTX",
+      "KTFH","KTSS","KTUS","KTYH","KTYO","KTYS","KTYT","MAEU","MATB","MATM","MAYO","MPBJ","MPEU",
+      "PI00","PIAD","PIBA","PIBR","PICO","PIOL","PIDL","PIIL","PIMX","PINO","PIPS","PISI","PITD","PITN",
+      "TFSA","TFSJ","TFSU","TF00","TFAD","TFAR","TFBA","TFBS","TFCC","TFCF","TFDL","TFGI","TFHL","TFLP","TFLS","TFMD","TFMR","TFOL","TFPE","TFPS","TFRM","TFSB","TFSO","TFTK","TFTP","TFTX","TFVD",
+      "TKFA","TKLA","TKPW","TKTM",
+      "TS00","TSAD","TSAR","TSBS","TSCC","TSCI","TSFH","TSIL","TSMR","TSND","TSNO","TSRI","TSSJ","TSSM","TSSO","TSTB","TSTK","TSTX",
+      "TUAN","TUCA","TUFR","TUIN","TUMA","TUPE","TURM","TUSL","TUTB","TUZH",
+      "TY00","TYAB","TYAD","TYAR","TYBA","TYBO","TYBR","TYBS","TYCA","TYCC","TYCI","TYEM","TYEU","TYFG","TYFH","TYFI","TYFT","TYGI","TYHF","TYHL","TYIK","TYIL","TYIN","TYJL","TYKU","TYLS","TYMD","TYMR","TYOG","TYOL","TYOM","TYPE","TYPF","TYPS","TYRI","TYRM","TYSB","TYSK","TYSO","TYSP","TYTB","TYTI","TYTK","TYTN","TYTX","TYTJ",
+      "KFOI","KFOT","KTFC","KTFL","KTFS","KTSC","KTSM","KTSR","KTYC","KTYF","KTYM",
+      "KTFM","KTSJ","MA00","TKTO","TKTR","KFOA","KTFO","KTFR","KTYP","KTSN",
+      "KPIN","KTYL","TFIS","TESL","TFSL","MP00","RMAE","KPIO","KPIP","KTY8","KTYB","RFOT","RMAT","RTYA","RTYT","RTYH","DTYO","RELM","KPIA","KTYA","RICT",
+      "KMAO","TPSI","TSCA","TYSI","KTSO","RMAO","KTFN","KP00","KS00","KT00","LMOM","KTHL","KSND","TFBP","TYBP","TSBO","TYLU","TYTR","TFFA","KTND","TYND","KFCC","KSSO","KTTX","TSHL","TSMD",
+      "ZFCC","ZPNO","ZTBP","ZTHL","ZTND","ZTTX","TFND","TYKS","ZF50","ZF5O","ZSSO","ZTCC","ZTGE","ZTSO","ZFSA"
+    ];
+
+    const STORAGE_KEY_OMEGA2 = "outbound_dashboard_omega2_codes_v1";
+
+    // State
+    let omega2Codes = loadSavedOmega2Codes();
+    let file1Map = new Map();
+    let file2RawRows = [];
+    let file2HasBatchCol = false;
+    let file2Rows = [];
+    let file2ToCountMap = new Map();
+    let file2NormToCountMap = new Map();
+    let boiByPairMap = new Map(); // Key: `${normToNum(toNum)}||${obd}` -> BOI string
+    let activeReportTab = "omega";
+    let lastReportData = null;
+
+    // DOM References
+    const file1Input = document.getElementById("file1Input");
+    const file2Input = document.getElementById("file2Input");
+    const dropFile1 = document.getElementById("dropFile1");
+    const dropFile2 = document.getElementById("dropFile2");
+    const file1Status = document.getElementById("file1Status");
+    const file2Status = document.getElementById("file2Status");
+    const topPill1 = document.getElementById("topPill1");
+    const topPill2 = document.getElementById("topPill2");
+    const topPillOmega2 = document.getElementById("topPillOmega2");
+    const omega2PillText = document.getElementById("omega2PillText");
+
+    const omega2FilterToggle = document.getElementById("omega2FilterToggle");
+    const omegaFilterNote = document.getElementById("omegaFilterNote");
+    const omegaCodeCountLabel = document.getElementById("omegaCodeCountLabel");
+    const openOmegaModalBtn = document.getElementById("openOmegaModalBtn");
+    const omegaModal = document.getElementById("omegaModal");
+    const closeOmegaModalBtn = document.getElementById("closeOmegaModalBtn");
+    const cancelOmegaModalBtn = document.getElementById("cancelOmegaModalBtn");
+    const saveOmegaCodesBtn = document.getElementById("saveOmegaCodesBtn");
+    const resetOmegaCodesBtn = document.getElementById("resetOmegaCodesBtn");
+    const omegaMasterFileInput = document.getElementById("omegaMasterFileInput");
+    const omegaCodesTextarea = document.getElementById("omegaCodesTextarea");
+    const omegaImportStatus = document.getElementById("omegaImportStatus");
+
+    const supplierSection = document.getElementById("supplierSection");
+    const supplierGrid = document.getElementById("supplierGrid");
+    const supplierSearchInput = document.getElementById("supplierSearchInput");
+    const supplierSummaryText = document.getElementById("supplierSummaryText");
+
+    const toNumbersInput = document.getElementById("toNumbersInput");
+    const toPasteStatus = document.getElementById("toPasteStatus");
+    const pasteClipboardBtn = document.getElementById("pasteClipboardBtn");
+    const cleanToBtn = document.getElementById("cleanToBtn");
+    const clearToBtn = document.getElementById("clearToBtn");
+
+    const boiEntryBody = document.getElementById("boiEntryBody");
+    const syncSameObdBoi = document.getElementById("syncSameObdBoi");
+    const clearBoiBtn = document.getElementById("clearBoiBtn");
+
+    const refInput = document.getElementById("refInput");
+    const dateInput = document.getElementById("dateInput");
+    const timeInput = document.getElementById("timeInput");
+    const datePicker = document.getElementById("datePicker");
+    const timePicker = document.getElementById("timePicker");
+    const datePickerBox = document.getElementById("datePickerBox");
+    const timePickerBox = document.getElementById("timePickerBox");
+    const orientationSelect = document.getElementById("orientationSelect");
+    const refreshTimeBtn = document.getElementById("refreshTimeBtn");
+
+    const generateBtn = document.getElementById("generateBtn");
+    const quickPrintBtn = document.getElementById("quickPrintBtn");
+
+    const errorBox = document.getElementById("errorBox");
+    const warnBox = document.getElementById("warnBox");
+    const infoBox = document.getElementById("infoBox");
+
+    const kpiGrid = document.getElementById("kpiGrid");
+    const kpiParty = document.getElementById("kpiParty");
+    const kpiObds = document.getElementById("kpiObds");
+    const kpiRolls = document.getElementById("kpiRolls");
+    const kpiQty = document.getElementById("kpiQty");
+    const kpiMatBin = document.getElementById("kpiMatBin");
+
+    const previewShell = document.getElementById("previewShell");
+    const previewMetaCount = document.getElementById("previewMetaCount");
+    const tabOmegaBtn = document.getElementById("tabOmegaBtn");
+    const tabSupplierBtn = document.getElementById("tabSupplierBtn");
+    const sheetOmegaWrapper = document.getElementById("sheetOmegaWrapper");
+    const sheetSupplierWrapper = document.getElementById("sheetSupplierWrapper");
+
+    const printActiveBtn = document.getElementById("printActiveBtn");
+    const pdfOmegaBtn = document.getElementById("pdfOmegaBtn");
+    const excelOmegaBtn = document.getElementById("excelOmegaBtn");
+    const pdfSupplierBtn = document.getElementById("pdfSupplierBtn");
+    const excelSupplierBtn = document.getElementById("excelSupplierBtn");
+
+    const omegaSupplierHeading = document.getElementById("omegaSupplierHeading");
+    const omegaSummaryBanner = document.getElementById("omegaSummaryBanner");
+    const omegaMaterialSummaryWrap = document.getElementById("omegaMaterialSummaryWrap");
+    const omegaTableBody = document.getElementById("omegaTableBody");
+
+    const supplierMainTitle = document.getElementById("supplierMainTitle");
+    const supplierSubHeading = document.getElementById("supplierSubHeading");
+    const supplierSummaryBanner = document.getElementById("supplierSummaryBanner");
+    const supplierMaterialSummaryWrap = document.getElementById("supplierMaterialSummaryWrap");
+    const supplierTableBody = document.getElementById("supplierTableBody");
+
+    const orientationStyle = document.getElementById("page-orientation-style");
+
+    // Helper: Normalize TO Number by stripping leading zeros (integrates "0012345", "012345", "12345")
+    function normToNum(val) {
+      const s = String(val ?? "").trim();
+      if (!s) return "";
+      const stripped = s.replace(/^0+/, "");
+      return stripped.length > 0 ? stripped : "0";
+    }
+
+    function isToSelected(toNum, selectedExactSet, selectedNormSet) {
+      return selectedExactSet.has(toNum) || selectedNormSet.has(normToNum(toNum));
+    }
+
+    function getPairKey(toNum, obd) {
+      return `${normToNum(toNum)}||${String(obd || "").trim()}`;
+    }
+
+    // Helper: Check if CHECK column contains 'x'
+    function isCheckedX(val) {
+      return String(val ?? "").trim().toLowerCase().includes("x");
+    }
+
+    // --- Save As Picker Helper (lets user choose save location & filename) ---
+    async function saveBlobWithLocationPicker(blob, suggestedName, types) {
+      if (typeof window.showSaveFilePicker === "function") {
+        try {
+          const handle = await window.showSaveFilePicker({
+            suggestedName: suggestedName,
+            types: types
+          });
+          const writable = await handle.createWritable();
+          await writable.write(blob);
+          await writable.close();
+          showAlert(infoBox, `File saved successfully: ${handle.name}`);
+          return true;
+        } catch (err) {
+          if (err && err.name === "AbortError") {
+            return false;
+          }
+          console.warn("showSaveFilePicker fallback triggered:", err);
+        }
+      }
+
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = suggestedName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+
+      showAlert(
+        infoBox,
+        `Downloaded "${suggestedName}". To always choose the save folder when opening from a local file, enable "Ask where to save each file before downloading" in your browser's Downloads settings.`
+      );
+      return true;
+    }
+
+    // --- OMEGA 2 Codes Persistence & Filtering ---
+    function loadSavedOmega2Codes() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY_OMEGA2);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            return [...new Set(parsed.map(s => String(s).trim().toUpperCase()).filter(Boolean))];
+          }
+        }
+      } catch (_) {}
+      return [...new Set(DEFAULT_OMEGA2_CODES)];
+    }
+
+    function updateOmegaUiBadges() {
+      omegaCodeCountLabel.textContent = omega2Codes.length;
+      if (omega2FilterToggle.checked) {
+        omega2PillText.textContent = `OMEGA 2 Filter: ON (${omega2Codes.length})`;
+      } else {
+        omega2PillText.textContent = `OMEGA 2 Filter: OFF (All)`;
+      }
+    }
+    updateOmegaUiBadges();
+
+    function isOmega2Material(material) {
+      if (!material) return false;
+      const up = String(material).trim().toUpperCase();
+      const noZero = up.replace(/^0+/, "");
+      for (const code of omega2Codes) {
+        if (up.startsWith(code) || noZero.startsWith(code)) return true;
+      }
+      return false;
+    }
+
+    function applyOmega2FilterToFile2() {
+      if (file2RawRows.length === 0) {
+        file2Rows = [];
+        file2ToCountMap = new Map();
+        file2NormToCountMap = new Map();
+        return;
+      }
+
+      if (omega2FilterToggle.checked) {
+        file2Rows = file2RawRows.filter(r => isOmega2Material(r.material));
+        const excluded = file2RawRows.length - file2Rows.length;
+        omegaFilterNote.textContent = `Showing ${file2Rows.length} OMEGA 2 row(s) (${excluded} non-OMEGA 2 row(s) filtered out).`;
+      } else {
+        file2Rows = [...file2RawRows];
+        omegaFilterNote.textContent = `Filter OFF — showing all ${file2Rows.length} row(s) from File 2.`;
+      }
+
+      file2ToCountMap = new Map();
+      file2NormToCountMap = new Map();
+      for (const item of file2Rows) {
+        file2ToCountMap.set(item.toNum, (file2ToCountMap.get(item.toNum) || 0) + 1);
+        const nk = normToNum(item.toNum);
+        file2NormToCountMap.set(nk, (file2NormToCountMap.get(nk) || 0) + 1);
+      }
+
+      if (file2RawRows.length > 0) {
+        topPill2.classList.add("ready");
+        topPill2.innerHTML = `<span class="dot"></span><span>File 2: ${file2ToCountMap.size} TOs (${file2Rows.length} rows)</span>`;
+      }
+
+      renderSupplierDashboard();
+      updateToStatus();
+    }
+
+    omega2FilterToggle.addEventListener("change", () => {
+      updateOmegaUiBadges();
+      applyOmega2FilterToFile2();
+    });
+
+    // Modal Open/Close
+    function openOmegaModal() {
+      omegaCodesTextarea.value = omega2Codes.join("\n");
+      omegaImportStatus.textContent = "";
+      omegaModal.classList.add("open");
+    }
+
+    function closeOmegaModal() {
+      omegaModal.classList.remove("open");
+    }
+
+    openOmegaModalBtn.addEventListener("click", openOmegaModal);
+    topPillOmega2.addEventListener("click", openOmegaModal);
+    closeOmegaModalBtn.addEventListener("click", closeOmegaModal);
+    cancelOmegaModalBtn.addEventListener("click", closeOmegaModal);
+    omegaModal.addEventListener("click", (e) => {
+      if (e.target === omegaModal) closeOmegaModal();
+    });
+
+    resetOmegaCodesBtn.addEventListener("click", () => {
+      omegaCodesTextarea.value = [...new Set(DEFAULT_OMEGA2_CODES)].join("\n");
+      omegaImportStatus.textContent = `Reset to ${DEFAULT_OMEGA2_CODES.length} default codes (click Save to apply).`;
+    });
+
+    saveOmegaCodesBtn.addEventListener("click", () => {
+      const tokens = omegaCodesTextarea.value
+        .split(/[\t\r\n,;| ]+/)
+        .map(s => s.trim().toUpperCase())
+        .filter(Boolean);
+      const unique = [...new Set(tokens)];
+      if (unique.length === 0) {
+        alert("Please enter at least one OMEGA 2 Short Code.");
+        return;
+      }
+      omega2Codes = unique;
+      try {
+        localStorage.setItem(STORAGE_KEY_OMEGA2, JSON.stringify(omega2Codes));
+      } catch (_) {}
+      updateOmegaUiBadges();
+      applyOmega2FilterToFile2();
+      closeOmegaModal();
+    });
+
+    omegaMasterFileInput.addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const rows = await readExcelFile(file);
+        const extracted = [];
+        for (const r of rows) {
+          const wh = getCol(r, ["WH", "Warehouse"]).toUpperCase().replace(/\s+/g, " ").trim();
+          const shortCo = getCol(r, ["SHORT CO", "SHORT CODE", "Short Co", "Code"]).toUpperCase().trim();
+          if (shortCo && (wh === "OMEGA 2" || wh === "OMEGA2" || wh.includes("OMEGA 2"))) {
+            extracted.push(shortCo);
+          }
+        }
+        const unique = [...new Set(extracted)];
+        if (unique.length === 0) {
+          omegaImportStatus.textContent = "No rows with WH = OMEGA 2 found. Check column headers (SHORT CO, WH).";
+        } else {
+          omegaCodesTextarea.value = unique.join("\n");
+          omegaImportStatus.textContent = `Imported ${unique.length} OMEGA 2 codes from ${file.name}. Click Save & Apply.`;
+        }
+      } catch (err) {
+        omegaImportStatus.textContent = "Error: " + err.message;
+      }
+      e.target.value = "";
+    });
+
+    // --- Date & Time Setup (Free Typing + Native Pickers + Live Banner Sync) ---
+    function setNowDateTime() {
+      const now = new Date();
+      const dd = String(now.getDate()).padStart(2, "0");
+      const mm = String(now.getMonth() + 1).padStart(2, "0");
+      const yyyy = now.getFullYear();
+      dateInput.value = `${dd}/${mm}/${yyyy}`;
+      datePicker.value = `${yyyy}-${mm}-${dd}`;
+
+      const hh24 = String(now.getHours()).padStart(2, "0");
+      const mins = String(now.getMinutes()).padStart(2, "0");
+      timePicker.value = `${hh24}:${mins}`;
+
+      let hours = now.getHours();
+      const ampm = hours >= 12 ? "pm" : "am";
+      hours = hours % 12;
+      hours = hours ? hours : 12;
+      timeInput.value = `${hours}.${mins} ${ampm}`;
+
+      refreshReportBannerLive();
+    }
+
+    function refreshReportBannerLive() {
+      if (!lastReportData) return;
+      const dateVal = dateInput.value.trim();
+      const timeVal = timeInput.value.trim();
+      const refVal = refInput.value.trim();
+
+      lastReportData.dateVal = dateVal;
+      lastReportData.timeVal = timeVal;
+      lastReportData.refVal = refVal;
+
+      const cleanPartySlug = lastReportData.partyOnlyText.replace(/[^a-zA-Z0-9_-]+/g, "_").replace(/^_+|_+$/g, "");
+      const refSlug = refVal
+        ? refVal.replace(/[^a-zA-Z0-9_-]/g, "_")
+        : dateVal.replace(/\//g, "-");
+
+      lastReportData.omegaFileBase = `Omega_Line_Packing_List_${refSlug}`;
+      lastReportData.supplierFileBase = `${cleanPartySlug || "Supplier"}_Packing_List_${refSlug}`;
+
+      const bannerMetaHtml = `
+        <div class="summary-top-line">
+          <div class="loc-name">${escapeHtml(lastReportData.partyLocationText)}</div>
+          <div class="summary-meta-items">
+            <span class="summary-pill">${escapeHtml(dateVal)}</span>
+            <span class="summary-pill">${escapeHtml(timeVal)}</span>
+            <span class="summary-pill">${lastReportData.rollCount} roll</span>
+            <span class="summary-pill">${lastReportData.obdPadded} OBD</span>
+            <span class="summary-pill">Total Qty: ${formatQty(lastReportData.useTotalQty)}</span>
+            ${refVal ? `<span class="summary-pill">Ref: ${escapeHtml(refVal)}</span>` : ""}
+          </div>
+        </div>
+      `;
+
+      omegaSummaryBanner.innerHTML = bannerMetaHtml;
+      supplierSummaryBanner.innerHTML = bannerMetaHtml;
+    }
+
+    datePickerBox.addEventListener("click", () => {
+      if (typeof datePicker.showPicker === "function") {
+        try { datePicker.showPicker(); } catch (_) {}
+      }
+    });
+
+    timePickerBox.addEventListener("click", () => {
+      if (typeof timePicker.showPicker === "function") {
+        try { timePicker.showPicker(); } catch (_) {}
+      }
+    });
+
+    datePicker.addEventListener("change", () => {
+      if (!datePicker.value) return;
+      const [yyyy, mm, dd] = datePicker.value.split("-");
+      if (yyyy && mm && dd) {
+        dateInput.value = `${dd}/${mm}/${yyyy}`;
+        refreshReportBannerLive();
+      }
+    });
+
+    timePicker.addEventListener("change", () => {
+      if (!timePicker.value) return;
+      const [hhStr, mmStr] = timePicker.value.split(":");
+      let hh = parseInt(hhStr, 10);
+      if (!Number.isFinite(hh)) return;
+      const ampm = hh >= 12 ? "pm" : "am";
+      hh = hh % 12;
+      hh = hh ? hh : 12;
+      timeInput.value = `${hh}.${mmStr} ${ampm}`;
+      refreshReportBannerLive();
+    });
+
+    dateInput.addEventListener("input", refreshReportBannerLive);
+    timeInput.addEventListener("input", refreshReportBannerLive);
+    refInput.addEventListener("input", refreshReportBannerLive);
+
+    setNowDateTime();
+    refreshTimeBtn.addEventListener("click", setNowDateTime);
+
+    orientationSelect.addEventListener("change", () => {
+      const mode = orientationSelect.value;
+      orientationStyle.textContent = `@page { size: A4 ${mode}; margin: 8mm; }`;
+    });
+
+    function showAlert(box, msg) {
+      if (!msg) {
+        box.style.display = "none";
+        box.textContent = "";
+      } else {
+        box.style.display = "block";
+        box.textContent = msg;
+      }
+    }
+
+    function clearAlerts() {
+      showAlert(errorBox, "");
+      showAlert(warnBox, "");
+      showAlert(infoBox, "");
+    }
+
+    // Drag & Drop Highlighting
+    function setupDropzone(zone, inputEl, handler) {
+      zone.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        zone.classList.add("dragover");
+      });
+      zone.addEventListener("dragleave", () => {
+        zone.classList.remove("dragover");
+      });
+      zone.addEventListener("drop", (e) => {
+        e.preventDefault();
+        zone.classList.remove("dragover");
+        if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+          handler(e.dataTransfer.files[0]);
+        }
+      });
+      inputEl.addEventListener("change", (e) => {
+        if (e.target.files && e.target.files[0]) {
+          handler(e.target.files[0]);
+        }
+      });
+    }
+
+    // Flexible Column Reader
+    function getCol(row, candidates) {
+      const keys = Object.keys(row);
+      for (const cand of candidates) {
+        const exact = keys.find(k => k.trim().toLowerCase() === cand.toLowerCase());
+        if (exact !== undefined) return String(row[exact] ?? "").trim();
+      }
+      for (const cand of candidates) {
+        const partial = keys.find(k => k.trim().toLowerCase().includes(cand.toLowerCase()));
+        if (partial !== undefined) return String(row[partial] ?? "").trim();
+      }
+      return "";
+    }
+
+    function readExcelFile(file) {
+      return new Promise((resolve, reject) => {
+        if (typeof XLSX === "undefined") {
+          reject(new Error("Excel library failed to load. Please check your internet connection and reload."));
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          try {
+            const data = new Uint8Array(e.target.result);
+            const workbook = XLSX.read(data, { type: "array" });
+            const firstSheetName = workbook.SheetNames[0];
+            const worksheet = workbook.Sheets[firstSheetName];
+            const rows = XLSX.utils.sheet_to_json(worksheet, { raw: false, defval: "" });
+            resolve(rows);
+          } catch (err) {
+            reject(err);
+          }
+        };
+        reader.onerror = () => reject(new Error("Could not read the selected file."));
+        reader.readAsArrayBuffer(file);
+      });
+    }
+
+    function normMaterialKey(mat) {
+      return String(mat ?? "").trim().toUpperCase().replace(/^0+/, "");
+    }
+
+    // Handle File 1 (OUTBOUND Excel)
+    async function handleFile1(file) {
+      clearAlerts();
+      try {
+        const rows = await readExcelFile(file);
+        file1Map = new Map();
+
+        for (const r of rows) {
+          const delivery = getCol(r, ["Delivery", "OBD"]);
+          if (!delivery) continue;
+
+          const partyName = getCol(r, ["Name of the ship-to party", "Ship-to Party Name"]);
+          const location = getCol(r, ["Location of the Ship-to Party", "Location"]);
+          const route = getCol(r, ["Route"]);
+          const material = getCol(r, ["Material"]);
+          const batch = getCol(r, ["Batch"]);
+
+          if (!file1Map.has(delivery)) {
+            file1Map.set(delivery, {
+              delivery,
+              partyName,
+              location,
+              route,
+              batchesByExactMat: new Map(),
+              batchesByNormMat: new Map()
+            });
+          }
+
+          const entry = file1Map.get(delivery);
+          if (!entry.partyName && partyName) entry.partyName = partyName;
+          if (!entry.location && location) entry.location = location;
+          if (!entry.route && route) entry.route = route;
+
+          if (material && batch) {
+            const exactMat = material.trim().toUpperCase();
+            const normMat = normMaterialKey(material);
+
+            if (!entry.batchesByExactMat.has(exactMat)) entry.batchesByExactMat.set(exactMat, new Set());
+            entry.batchesByExactMat.get(exactMat).add(batch);
+
+            if (normMat) {
+              if (!entry.batchesByNormMat.has(normMat)) entry.batchesByNormMat.set(normMat, new Set());
+              entry.batchesByNormMat.get(normMat).add(batch);
+            }
+          }
+        }
+
+        dropFile1.classList.add("loaded");
+        file1Status.textContent = `${file.name} (${file1Map.size} Deliveries loaded)`;
+        topPill1.classList.add("ready");
+        topPill1.innerHTML = `<span class="dot"></span><span>File 1: ${file1Map.size} OBDs</span>`;
+
+        renderSupplierDashboard();
+      } catch (err) {
+        dropFile1.classList.remove("loaded");
+        file1Status.textContent = "Error loading file";
+        topPill1.classList.remove("ready");
+        topPill1.innerHTML = `<span class="dot"></span><span>File 1: Error</span>`;
+        showAlert(errorBox, "File 1 Error: " + err.message);
+      }
+    }
+
+    // Handle File 2 (OPEN TO REPORT)
+    async function handleFile2(file) {
+      clearAlerts();
+      try {
+        const rows = await readExcelFile(file);
+        file2RawRows = [];
+        file2HasBatchCol = rows.some(r =>
+          Object.keys(r).some(k => {
+            const lk = k.trim().toLowerCase();
+            return lk === "batch no" || lk === "batch" || lk.includes("batch no");
+          })
+        );
+
+        for (const r of rows) {
+          const toNum = getCol(r, ["TO Num", "TO Number"]);
+          if (!toNum) continue;
+
+          const item = {
+            toNum,
+            toItem: getCol(r, ["TO Item", "TO It"]),
+            sTyp: getCol(r, ["S.Typ", "S.Type"]),
+            material: getCol(r, ["Material"]),
+            sBin: getCol(r, ["S.Bin"]),
+            hu: getCol(r, ["HU"]),
+            toQtyRaw: getCol(r, ["TO quantity", "TO quantit", "TO Qty"]),
+            check: getCol(r, ["CHECK", "C"]),
+            dBin: getCol(r, ["D.Bin"]),
+            huQtyRaw: getCol(r, ["HU quantity", "HU Qty"]),
+            batchNo: getCol(r, ["BATCH NO", "Batch No", "Batch"])
+          };
+
+          item.toQtyNum = parseNumeric(item.toQtyRaw);
+          item.huQtyNum = parseNumeric(item.huQtyRaw);
+          file2RawRows.push(item);
+        }
+
+        dropFile2.classList.add("loaded");
+        applyOmega2FilterToFile2();
+        file2Status.textContent = `${file.name} (${file2Rows.length} OMEGA 2 / ${file2RawRows.length} total rows)`;
+      } catch (err) {
+        dropFile2.classList.remove("loaded");
+        file2Status.textContent = "Error loading file";
+        topPill2.classList.remove("ready");
+        topPill2.innerHTML = `<span class="dot"></span><span>File 2: Error</span>`;
+        showAlert(errorBox, "File 2 Error: " + err.message);
+      }
+    }
+
+    setupDropzone(dropFile1, file1Input, handleFile1);
+    setupDropzone(dropFile2, file2Input, handleFile2);
+
+    function parseNumeric(val) {
+      if (!val) return 0;
+      const cleaned = String(val).replace(/,/g, "").trim();
+      const num = parseFloat(cleaned);
+      return Number.isFinite(num) ? num : 0;
+    }
+
+    function formatQty(num) {
+      return num.toLocaleString("en-US", {
+        minimumFractionDigits: 0,
+        maximumFractionDigits: 3
+      });
+    }
+
+    function lookupBatch(dBin, material) {
+      if (!dBin || !material) return "";
+      const f1 = file1Map.get(dBin);
+      if (!f1) return "";
+
+      const exactMat = material.trim().toUpperCase();
+      let set = f1.batchesByExactMat.get(exactMat);
+      if (!set || set.size === 0) {
+        const normMat = normMaterialKey(material);
+        set = f1.batchesByNormMat.get(normMat);
+      }
+      if (!set || set.size === 0) return "";
+      return [...set].join(", ");
+    }
+
+    // --- TO -> OBD Pairs & BOI Entry Management ---
+    function getSelectedToObdPairs(selectedTOs) {
+      const selectedSet = new Set(selectedTOs);
+      const selectedNormSet = new Set(selectedTOs.map(normToNum));
+      const pairMap = new Map();
+
+      for (const row of file2Rows) {
+        if (!isToSelected(row.toNum, selectedSet, selectedNormSet)) continue;
+        const obd = row.dBin || "";
+        const key = getPairKey(row.toNum, obd);
+        if (!pairMap.has(key)) {
+          pairMap.set(key, { key, toNum: row.toNum, obd });
+        }
+      }
+
+      const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+      return [...pairMap.values()].sort((a, b) => {
+        const cmp = collator.compare(a.toNum, b.toNum);
+        if (cmp !== 0) return cmp;
+        return collator.compare(a.obd, b.obd);
+      });
+    }
+
+    function renderBoiEntryTable() {
+      const selectedTOs = getEnteredToList();
+      if (selectedTOs.length === 0 || file2Rows.length === 0) {
+        boiEntryBody.innerHTML = `<tr><td colspan="3" class="boi-empty-hint">Select or paste TO numbers above to add OBD &amp; BOI numbers.</td></tr>`;
+        return;
+      }
+
+      const pairs = getSelectedToObdPairs(selectedTOs);
+      if (pairs.length === 0) {
+        boiEntryBody.innerHTML = `<tr><td colspan="3" class="boi-empty-hint">No matching TO / OBD rows found in active File 2.</td></tr>`;
+        return;
+      }
+
+      if (syncSameObdBoi.checked) {
+        const obdToBoi = new Map();
+        for (const [k, v] of boiByPairMap.entries()) {
+          if (v) {
+            const obdPart = k.split("||")[1] || "";
+            if (obdPart && !obdToBoi.has(obdPart)) obdToBoi.set(obdPart, v);
+          }
+        }
+        for (const p of pairs) {
+          if (!boiByPairMap.get(p.key) && p.obd && obdToBoi.has(p.obd)) {
+            boiByPairMap.set(p.key, obdToBoi.get(p.obd));
+          }
+        }
+      }
+
+      boiEntryBody.innerHTML = "";
+      pairs.forEach((p, idx) => {
+        const tr = document.createElement("tr");
+        const existingBoi = boiByPairMap.get(p.key) || "";
+
+        tr.innerHTML = `
+          <td style="font-weight:600;">${escapeHtml(p.toNum)}</td>
+          <td>${escapeHtml(p.obd || "-")}</td>
+          <td>
+            <input
+              type="text"
+              class="boi-input"
+              data-key="${escapeHtml(p.key)}"
+              data-obd="${escapeHtml(p.obd)}"
+              data-idx="${idx}"
+              value="${escapeHtml(existingBoi)}"
+              placeholder="Enter BOI Number..."
+            />
+          </td>
+        `;
+
+        const inputEl = tr.querySelector(".boi-input");
+
+        inputEl.addEventListener("input", () => {
+          const val = inputEl.value;
+          boiByPairMap.set(p.key, val);
+
+          if (syncSameObdBoi.checked && p.obd) {
+            boiEntryBody.querySelectorAll(".boi-input").forEach(other => {
+              if (other !== inputEl && other.dataset.obd === p.obd) {
+                other.value = val;
+                boiByPairMap.set(other.dataset.key, val);
+              }
+            });
+          }
+
+          refreshReportMaterialSummariesLive();
+        });
+
+        inputEl.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            const allInputs = [...boiEntryBody.querySelectorAll(".boi-input")];
+            const next = allInputs[idx + 1];
+            if (next) next.focus();
+          }
+        });
+
+        inputEl.addEventListener("paste", (e) => {
+          const pasted = (e.clipboardData || window.clipboardData)?.getData("text");
+          if (!pasted || !/[\r\n]/.test(pasted)) return;
+          e.preventDefault();
+          const lines = pasted.split(/\r?\n/).map(s => s.trim());
+          if (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
+
+          const allInputs = [...boiEntryBody.querySelectorAll(".boi-input")];
+          for (let j = 0; j < lines.length && (idx + j) < allInputs.length; j++) {
+            const target = allInputs[idx + j];
+            target.value = lines[j];
+            boiByPairMap.set(target.dataset.key, lines[j]);
+          }
+          refreshReportMaterialSummariesLive();
+        });
+
+        boiEntryBody.appendChild(tr);
+      });
+    }
+
+    clearBoiBtn.addEventListener("click", () => {
+      boiByPairMap.clear();
+      renderBoiEntryTable();
+      refreshReportMaterialSummariesLive();
+    });
+
+    // Helper: Get TO, OBD, BOI strings for a material object
+    function getMaterialToObdBoiStrings(m) {
+      const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+      const pairs = [...m.pairMap.values()].sort((a, b) => {
+        const c = collator.compare(a.toNum, b.toNum);
+        return c !== 0 ? c : collator.compare(a.obd, b.obd);
+      });
+
+      const toSet = new Set();
+      const obdSet = new Set();
+      const boiSet = new Set();
+
+      for (const p of pairs) {
+        if (p.toNum) toSet.add(p.toNum);
+        if (p.obd) obdSet.add(p.obd);
+        const boiVal = String(boiByPairMap.get(p.key) || "").trim();
+        if (boiVal) boiSet.add(boiVal);
+      }
+
+      return {
+        toText: [...toSet].join(", "),
+        obdText: [...obdSet].join(", "),
+        boiText: [...boiSet].join(", ")
+      };
+    }
+
+    function buildMaterialSummaryHtml(sortedMaterials, rollCount, useTotalQty) {
+      let matRowsHtml = "";
+      for (const m of sortedMaterials) {
+        const matTotal = m.huQty > 0 ? m.huQty : m.toQty;
+        const { toText, obdText, boiText } = getMaterialToObdBoiStrings(m);
+        matRowsHtml += `
+          <tr>
+            <td class="nowrap">${escapeHtml(m.material)}</td>
+            <td class="num">${m.rolls} roll</td>
+            <td class="num">${formatQty(matTotal)}</td>
+            <td class="wrap-cell">${escapeHtml(toText || "-")}</td>
+            <td class="wrap-cell">${escapeHtml(obdText || "-")}</td>
+            <td class="wrap-cell">${escapeHtml(boiText || "")}</td>
+          </tr>
+        `;
+      }
+
+      return `
+        <div class="material-summary-title">Material Summary</div>
+        <table class="mat-table">
+          <thead>
+            <tr>
+              <th>Material Code</th>
+              <th class="num">Roll Count</th>
+              <th class="num">Total Quantity</th>
+              <th>TO Number</th>
+              <th>OBD Number</th>
+              <th>BOI Number</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${matRowsHtml}
+            <tr class="mat-total-row">
+              <td>Total (${sortedMaterials.length} Materials)</td>
+              <td class="num">${rollCount} roll</td>
+              <td class="num">${formatQty(useTotalQty)}</td>
+              <td></td>
+              <td></td>
+              <td></td>
+            </tr>
+          </tbody>
+        </table>
+      `;
+    }
+
+    function refreshReportMaterialSummariesLive() {
+      if (!lastReportData) return;
+      const html = buildMaterialSummaryHtml(
+        lastReportData.sortedMaterials,
+        lastReportData.rollCount,
+        lastReportData.useTotalQty
+      );
+      omegaMaterialSummaryWrap.innerHTML = html;
+      supplierMaterialSummaryWrap.innerHTML = html;
+    }
+
+    // --- Supplier-Wise TO Picker Dashboard ---
+    function getSupplierLabelParts(f1) {
+      if (!f1) return { party: "Unmatched D.Bin", location: "Not found in File 1", key: "__UNMATCHED__", unmatched: true };
+      const party = f1.partyName || "(No Supplier Name)";
+      const location = f1.location || "";
+      const key = `${party.toLowerCase()}||${location.toLowerCase()}`;
+      return { party, location, key, unmatched: false };
+    }
+
+    function renderSupplierDashboard() {
+      if (file2Rows.length === 0) {
+        supplierSection.style.display = "none";
+        supplierGrid.innerHTML = "";
+        return;
+      }
+
+      supplierSection.style.display = "block";
+      const searchQ = supplierSearchInput.value.trim().toLowerCase();
+      const searchQNorm = normToNum(searchQ);
+      const enteredList = getEnteredToList();
+      const selectedSet = new Set(enteredList);
+      const selectedNormSet = new Set(enteredList.map(normToNum));
+
+      const groups = new Map();
+      for (const row of file2Rows) {
+        const f1 = row.dBin ? file1Map.get(row.dBin) : null;
+        const info = getSupplierLabelParts(f1);
+
+        if (!groups.has(info.key)) {
+          groups.set(info.key, {
+            party: info.party,
+            location: info.location,
+            unmatched: info.unmatched,
+            toMap: new Map(),
+            totalRolls: 0,
+            totalQty: 0
+          });
+        }
+        const g = groups.get(info.key);
+        g.toMap.set(row.toNum, (g.toMap.get(row.toNum) || 0) + 1);
+        g.totalRolls += 1;
+        g.totalQty += (row.huQtyNum > 0 ? row.huQtyNum : row.toQtyNum);
+      }
+
+      const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+      const sortedGroups = [...groups.values()].sort((a, b) => {
+        if (a.unmatched !== b.unmatched) return a.unmatched ? 1 : -1;
+        return collator.compare(a.party, b.party);
+      });
+
+      const filteredGroups = sortedGroups.filter(g => {
+        if (!searchQ) return true;
+        if (g.party.toLowerCase().includes(searchQ)) return true;
+        if (g.location.toLowerCase().includes(searchQ)) return true;
+        for (const toNum of g.toMap.keys()) {
+          if (toNum.toLowerCase().includes(searchQ)) return true;
+          if (searchQNorm && normToNum(toNum).toLowerCase().includes(searchQNorm.toLowerCase())) return true;
+        }
+        return false;
+      });
+
+      const totalTOsCount = new Set(file2Rows.map(r => r.toNum)).size;
+      supplierSummaryText.textContent = `${filteredGroups.length} Supplier(s) • ${totalTOsCount} TO(s)`;
+
+      supplierGrid.innerHTML = "";
+
+      if (filteredGroups.length === 0) {
+        supplierGrid.innerHTML = `<div style="grid-column:1/-1; padding:18px; text-align:center; color:#64748b; font-size:13px;">No suppliers or TOs match your search.</div>`;
+        return;
+      }
+
+      for (const g of filteredGroups) {
+        const toNums = [...g.toMap.keys()].sort((a, b) => collator.compare(a, b));
+        const selectedInGroup = toNums.filter(t => isToSelected(t, selectedSet, selectedNormSet)).length;
+
+        const card = document.createElement("div");
+        card.className = "supplier-card" +
+          (selectedInGroup > 0 ? " has-selected" : "") +
+          (g.unmatched ? " unmatched" : "");
+
+        const chipsHtml = toNums.map(toNum => {
+          const count = g.toMap.get(toNum);
+          const isActive = isToSelected(toNum, selectedSet, selectedNormSet);
+          return `<span class="to-chip${isActive ? " active" : ""}" data-to="${escapeHtml(toNum)}">${escapeHtml(toNum)} (${count})</span>`;
+        }).join("");
+
+        card.innerHTML = `
+          <div class="supplier-card-top">
+            <div style="min-width:0;">
+              <div class="supplier-name">${escapeHtml(g.party)}</div>
+              ${g.location ? `<div class="supplier-loc">&#128205; ${escapeHtml(g.location)}</div>` : ""}
+            </div>
+            <div class="supplier-badges">
+              <span class="to-count-pill">${toNums.length} TO${toNums.length === 1 ? "" : "s"}</span>
+              ${selectedInGroup > 0 ? `<span class="to-count-pill selected">${selectedInGroup} picked</span>` : ""}
+            </div>
+          </div>
+          <div class="supplier-actions">
+            <span class="supplier-meta-small">${g.totalRolls} rolls &bull; Qty ${formatQty(g.totalQty)}</span>
+            <div class="mini-actions">
+              <button type="button" class="mini-btn primary-tint btn-select-all">Select All</button>
+              <button type="button" class="mini-btn btn-clear-group">Clear</button>
+            </div>
+          </div>
+          <div class="supplier-chips">${chipsHtml}</div>
+        `;
+
+        card.querySelectorAll(".to-chip").forEach(chip => {
+          chip.addEventListener("click", () => toggleToInInput(chip.dataset.to));
+        });
+
+        card.querySelector(".btn-select-all").addEventListener("click", () => {
+          const current = getEnteredToList();
+          const currentNorms = new Set(current.map(normToNum));
+          const merged = [...current];
+          for (const t of toNums) {
+            const nt = normToNum(t);
+            if (!currentNorms.has(nt)) {
+              currentNorms.add(nt);
+              merged.push(t);
+            }
+          }
+          toNumbersInput.value = merged.join("\n");
+          updateToStatus();
+        });
+
+        card.querySelector(".btn-clear-group").addEventListener("click", () => {
+          const removeNormSet = new Set(toNums.map(normToNum));
+          const remaining = getEnteredToList().filter(t => !removeNormSet.has(normToNum(t)));
+          toNumbersInput.value = remaining.join("\n");
+          updateToStatus();
+        });
+
+        supplierGrid.appendChild(card);
+      }
+    }
+
+    supplierSearchInput.addEventListener("input", renderSupplierDashboard);
+
+    // --- TO Input & Sync ---
+    function parseToTokens(rawText) {
+      const tokens = String(rawText || "")
+        .split(/[\t\r\n,;| ]+/)
+        .map(s => s.trim())
+        .filter(s => s && s.toLowerCase() !== "to" && s.toLowerCase() !== "num");
+
+      // Deduplicate by normalized TO (so "0012345" and "12345" integrate cleanly)
+      const seenNorm = new Set();
+      const unique = [];
+      for (const t of tokens) {
+        const nt = normToNum(t);
+        if (!seenNorm.has(nt)) {
+          seenNorm.add(nt);
+          unique.push(t);
+        }
+      }
+      return unique;
+    }
+
+    function getEnteredToList() {
+      return parseToTokens(toNumbersInput.value);
+    }
+
+    function toggleToInInput(toNum) {
+      const list = getEnteredToList();
+      const targetNorm = normToNum(toNum);
+      const idx = list.findIndex(t => t === toNum || normToNum(t) === targetNorm);
+      if (idx >= 0) {
+        list.splice(idx, 1);
+      } else {
+        list.push(toNum);
+      }
+      toNumbersInput.value = list.join("\n");
+      updateToStatus();
+    }
+
+    function updateToStatus() {
+      const list = getEnteredToList();
+      if (list.length === 0) {
+        toPasteStatus.textContent = "0 TO numbers selected";
+      } else if (file2ToCountMap.size === 0) {
+        toPasteStatus.innerHTML = `<span><strong>${list.length}</strong> unique TO number(s) detected</span>`;
+      } else {
+        const matched = list.filter(t => file2ToCountMap.has(t) || file2NormToCountMap.has(normToNum(t)));
+        const missing = list.filter(t => !file2ToCountMap.has(t) && !file2NormToCountMap.has(normToNum(t)));
+        let html = `<span><strong>${list.length}</strong> unique TO(s)</span>`;
+        html += `<span class="badge-ok">&bull; ${matched.length} matched in File 2</span>`;
+        if (missing.length > 0) {
+          html += `<span class="badge-warn">&bull; ${missing.length} not in active File 2 (${escapeHtml(missing.slice(0, 4).join(", "))}${missing.length > 4 ? "..." : ""})</span>`;
+        }
+        toPasteStatus.innerHTML = html;
+      }
+
+      if (file2Rows.length > 0) {
+        renderSupplierDashboard();
+      }
+      renderBoiEntryTable();
+    }
+
+    cleanToBtn.addEventListener("click", () => {
+      const list = getEnteredToList();
+      toNumbersInput.value = list.join("\n");
+      updateToStatus();
+    });
+
+    pasteClipboardBtn.addEventListener("click", async () => {
+      clearAlerts();
+      try {
+        if (!navigator.clipboard || !navigator.clipboard.readText) {
+          throw new Error("Clipboard button not supported here");
+        }
+        const text = await navigator.clipboard.readText();
+        if (!text.trim()) {
+          showAlert(infoBox, "Clipboard is empty. Copy your TO column from Excel first.");
+          return;
+        }
+        const cleaned = parseToTokens(text);
+        toNumbersInput.value = cleaned.join("\n");
+        updateToStatus();
+      } catch (err) {
+        toNumbersInput.focus();
+        showAlert(infoBox, "Click inside the TO box and press Ctrl+V to paste directly from Excel.");
+      }
+    });
+
+    toNumbersInput.addEventListener("paste", (e) => {
+      const pasted = (e.clipboardData || window.clipboardData)?.getData("text");
+      if (!pasted) return;
+      if (/[\t\r\n]/.test(pasted)) {
+        e.preventDefault();
+        const existing = getEnteredToList();
+        const incoming = parseToTokens(pasted);
+        const merged = parseToTokens([...existing, ...incoming].join("\n"));
+        const selStart = toNumbersInput.selectionStart;
+        const selEnd = toNumbersInput.selectionEnd;
+        const allSelected = selStart === 0 && selEnd === toNumbersInput.value.length;
+        const finalTokens = (allSelected || existing.length === 0) ? incoming : merged;
+        toNumbersInput.value = finalTokens.join("\n");
+        updateToStatus();
+      }
+    });
+
+    toNumbersInput.addEventListener("input", updateToStatus);
+
+    clearToBtn.addEventListener("click", () => {
+      toNumbersInput.value = "";
+      updateToStatus();
+    });
+
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    // --- Tab Switching ---
+    function switchReportTab(tab) {
+      activeReportTab = tab;
+      tabOmegaBtn.classList.toggle("active", tab === "omega");
+      tabSupplierBtn.classList.toggle("active", tab === "supplier");
+      sheetOmegaWrapper.classList.toggle("active-sheet", tab === "omega");
+      sheetSupplierWrapper.classList.toggle("active-sheet", tab === "supplier");
+    }
+
+    tabOmegaBtn.addEventListener("click", () => switchReportTab("omega"));
+    tabSupplierBtn.addEventListener("click", () => switchReportTab("supplier"));
+
+    // --- Generate Reports ---
+    generateBtn.addEventListener("click", () => {
+      clearAlerts();
+
+      if (file1Map.size === 0) {
+        showAlert(errorBox, "Please upload File 1 (OUTBOUND File) first.");
+        return;
+      }
+      if (file2RawRows.length === 0) {
+        showAlert(errorBox, "Please upload File 2 (OPEN TO REPORT) first.");
+        return;
+      }
+
+      const selectedTOs = getEnteredToList();
+      if (selectedTOs.length === 0) {
+        showAlert(errorBox, "Please pick TOs from the Supplier section or paste at least one TO Number.");
+        return;
+      }
+
+      const selectedSet = new Set(selectedTOs);
+      const selectedNormSet = new Set(selectedTOs.map(normToNum));
+      const filtered = file2Rows.filter(r => isToSelected(r.toNum, selectedSet, selectedNormSet));
+
+      if (filtered.length === 0) {
+        showAlert(errorBox, "No matching OMEGA 2 rows found for the selected TO Number(s).");
+        kpiGrid.style.display = "none";
+        previewShell.style.display = "none";
+        quickPrintBtn.disabled = true;
+        return;
+      }
+
+      const foundTOs = new Set(filtered.map(r => r.toNum));
+      const foundNormTOs = new Set(filtered.map(r => normToNum(r.toNum)));
+      const missingTOs = selectedTOs.filter(t => !foundTOs.has(t) && !foundNormTOs.has(normToNum(t)));
+
+      const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+
+      // Enrich rows with Batch from File 2 (BATCH NO) + gather summaries
+      const uniqueOBDs = new Set();
+      const uniquePartyNames = new Set();
+      const uniquePartyLocations = new Set();
+      const uniqueSBins = new Set();
+      const missingOBDs = new Set();
+
+      let totalHuQty = 0;
+      let totalToQty = 0;
+      const materialMap = new Map();
+
+      const enrichedRows = filtered.map(row => {
+        if (row.sBin) uniqueSBins.add(row.sBin);
+
+        if (row.dBin) {
+          uniqueOBDs.add(row.dBin);
+          const f1 = file1Map.get(row.dBin);
+          if (f1) {
+            if (f1.partyName) uniquePartyNames.add(f1.partyName);
+            let combined = "";
+            if (f1.partyName && f1.location) {
+              combined = f1.partyName.toLowerCase() === f1.location.toLowerCase()
+                ? f1.partyName
+                : `${f1.partyName} - ${f1.location}`;
+            } else {
+              combined = f1.partyName || f1.location;
+            }
+            if (combined) uniquePartyLocations.add(combined);
+          } else {
+            missingOBDs.add(row.dBin);
+          }
+        }
+
+        totalHuQty += row.huQtyNum;
+        totalToQty += row.toQtyNum;
+
+        const matKey = row.material || "(No Material)";
+        if (!materialMap.has(matKey)) {
+          materialMap.set(matKey, {
+            material: matKey,
+            rolls: 0,
+            huQty: 0,
+            toQty: 0,
+            pairMap: new Map()
+          });
+        }
+        const m = materialMap.get(matKey);
+        m.rolls += 1;
+        m.huQty += row.huQtyNum;
+        m.toQty += row.toQtyNum;
+
+        const pairObd = row.dBin || "";
+        const pairKey = getPairKey(row.toNum, pairObd);
+        if (!m.pairMap.has(pairKey)) {
+          m.pairMap.set(pairKey, { key: pairKey, toNum: row.toNum, obd: pairObd });
+        }
+
+        return {
+          ...row,
+          batch: file2HasBatchCol ? row.batchNo : lookupBatch(row.dBin, row.material)
+        };
+      });
+
+      const partyOnlyText = uniquePartyNames.size > 0
+        ? [...uniquePartyNames].join(" / ")
+        : "Supplier";
+
+      const partyLocationText = uniquePartyLocations.size > 0
+        ? [...uniquePartyLocations].join(" / ")
+        : "Party & Location Not Found in File 1";
+
+      const rollCount = enrichedRows.length;
+      const obdCount = uniqueOBDs.size;
+      const obdPadded = String(obdCount).padStart(2, "0");
+      const dateVal = dateInput.value.trim();
+      const timeVal = timeInput.value.trim();
+      const refVal = refInput.value.trim();
+      const useTotalQty = totalHuQty > 0 ? totalHuQty : totalToQty;
+
+      // Update KPI Cards
+      kpiParty.textContent = partyLocationText;
+      kpiParty.title = partyLocationText;
+      kpiObds.textContent = `${obdPadded} OBD(s) connected`;
+      kpiRolls.textContent = `${rollCount} roll`;
+      kpiQty.textContent = formatQty(useTotalQty);
+      kpiMatBin.textContent = `${materialMap.size} / ${uniqueSBins.size}`;
+      kpiGrid.style.display = "grid";
+
+      // Shared Material Summary HTML (includes TO Number, OBD Number, BOI Number)
+      const sortedMaterials = [...materialMap.values()].sort((a, b) => collator.compare(a.material, b.material));
+      const materialSummaryHtml = buildMaterialSummaryHtml(sortedMaterials, rollCount, useTotalQty);
+
+      const bannerMetaHtml = `
+        <div class="summary-top-line">
+          <div class="loc-name">${escapeHtml(partyLocationText)}</div>
+          <div class="summary-meta-items">
+            <span class="summary-pill">${escapeHtml(dateVal)}</span>
+            <span class="summary-pill">${escapeHtml(timeVal)}</span>
+            <span class="summary-pill">${rollCount} roll</span>
+            <span class="summary-pill">${obdPadded} OBD</span>
+            <span class="summary-pill">Total Qty: ${formatQty(useTotalQty)}</span>
+            ${refVal ? `<span class="summary-pill">Ref: ${escapeHtml(refVal)}</span>` : ""}
+          </div>
+        </div>
+      `;
+
+      // =====================================================
+      // REPORT 1: OMEGA LINE PACKING LIST
+      // =====================================================
+      const omegaRows = [...enrichedRows].sort((a, b) => {
+        let cmp = collator.compare(a.sBin, b.sBin);
+        if (cmp !== 0) return cmp;
+        cmp = collator.compare(a.material, b.material);
+        if (cmp !== 0) return cmp;
+        return collator.compare(a.hu, b.hu);
+      });
+
+      omegaSupplierHeading.textContent = partyLocationText;
+      omegaSummaryBanner.innerHTML = bannerMetaHtml;
+      omegaMaterialSummaryWrap.innerHTML = materialSummaryHtml;
+
+      let omegaTableHtml = "";
+      let prevSBin = null;
+      for (let i = 0; i < omegaRows.length; i++) {
+        const row = omegaRows[i];
+        if (i > 0 && row.sBin !== prevSBin) {
+          omegaTableHtml += `<tr class="blank-row"><td colspan="10">&nbsp;</td></tr>`;
+        }
+        prevSBin = row.sBin;
+        const checkedCls = isCheckedX(row.check) ? ' class="row-checked"' : "";
+        omegaTableHtml += `
+          <tr${checkedCls}>
+            <td>${escapeHtml(row.toNum)}</td>
+            <td class="center">${escapeHtml(row.toItem)}</td>
+            <td>${escapeHtml(row.material)}</td>
+            <td class="center">${escapeHtml(row.sTyp)}</td>
+            <td>${escapeHtml(row.sBin)}</td>
+            <td>${escapeHtml(row.hu)}</td>
+            <td class="num">${escapeHtml(row.toQtyRaw)}</td>
+            <td class="center">${escapeHtml(row.check)}</td>
+            <td>${escapeHtml(row.dBin)}</td>
+            <td class="num">${escapeHtml(row.huQtyRaw)}</td>
+          </tr>
+        `;
+      }
+      omegaTableBody.innerHTML = omegaTableHtml;
+
+      // =====================================================
+      // REPORT 2: SUPPLIER PACKING LIST (with Material Total Row after each Material)
+      // =====================================================
+      const supplierRows = [...enrichedRows].sort((a, b) => {
+        let cmp = collator.compare(a.material, b.material);
+        if (cmp !== 0) return cmp;
+        cmp = collator.compare(a.toNum, b.toNum);
+        if (cmp !== 0) return cmp;
+        cmp = collator.compare(a.toItem, b.toItem);
+        if (cmp !== 0) return cmp;
+        return collator.compare(a.hu, b.hu);
+      });
+
+      supplierMainTitle.textContent = `${partyOnlyText.toUpperCase()} - SUPPLIER PACKING LIST`;
+      supplierSubHeading.textContent = partyLocationText;
+      supplierSummaryBanner.innerHTML = bannerMetaHtml;
+      supplierMaterialSummaryWrap.innerHTML = materialSummaryHtml;
+
+      let supplierTableHtml = "";
+      let groupRolls = 0;
+      let groupToQty = 0;
+      let groupHuQty = 0;
+      let hasToQty = false;
+      let hasHuQty = false;
+
+      for (let i = 0; i < supplierRows.length; i++) {
+        const row = supplierRows[i];
+        const checkedCls = isCheckedX(row.check) ? ' class="row-checked"' : "";
+        supplierTableHtml += `
+          <tr${checkedCls}>
+            <td>${escapeHtml(row.toNum)}</td>
+            <td class="center">${escapeHtml(row.toItem)}</td>
+            <td>${escapeHtml(row.material)}</td>
+            <td class="center">${escapeHtml(row.sTyp)}</td>
+            <td>${escapeHtml(row.hu)}</td>
+            <td class="num">${escapeHtml(row.toQtyRaw)}</td>
+            <td class="center">${escapeHtml(row.check)}</td>
+            <td>${escapeHtml(row.dBin)}</td>
+            <td class="num">${escapeHtml(row.huQtyRaw)}</td>
+            <td>${escapeHtml(row.batch)}</td>
+          </tr>
+        `;
+
+        groupRolls += 1;
+        groupToQty += row.toQtyNum;
+        groupHuQty += row.huQtyNum;
+        if (String(row.toQtyRaw ?? "").trim() !== "") hasToQty = true;
+        if (String(row.huQtyRaw ?? "").trim() !== "") hasHuQty = true;
+
+        const isLastInGroup = (i === supplierRows.length - 1) || (supplierRows[i + 1].material !== row.material);
+        if (isLastInGroup) {
+          supplierTableHtml += `
+            <tr class="mat-subtotal-row">
+              <td colspan="2">Material Total</td>
+              <td>${escapeHtml(row.material || "(No Material)")}</td>
+              <td></td>
+              <td>${groupRolls} roll</td>
+              <td class="num">${hasToQty ? formatQty(groupToQty) : ""}</td>
+              <td></td>
+              <td></td>
+              <td class="num">${hasHuQty ? formatQty(groupHuQty) : ""}</td>
+              <td></td>
+            </tr>
+          `;
+          groupRolls = 0;
+          groupToQty = 0;
+          groupHuQty = 0;
+          hasToQty = false;
+          hasHuQty = false;
+        }
+      }
+      supplierTableBody.innerHTML = supplierTableHtml;
+
+      const cleanPartySlug = partyOnlyText.replace(/[^a-zA-Z0-9_-]+/g, "_").replace(/^_+|_+$/g, "");
+      const refSlug = refVal
+        ? refVal.replace(/[^a-zA-Z0-9_-]/g, "_")
+        : dateVal.replace(/\//g, "-");
+
+      lastReportData = {
+        partyOnlyText,
+        partyLocationText,
+        dateVal,
+        timeVal,
+        refVal,
+        rollCount,
+        obdCount,
+        obdPadded,
+        useTotalQty,
+        sortedMaterials,
+        omegaRows,
+        supplierRows,
+        omegaFileBase: `Omega_Line_Packing_List_${refSlug}`,
+        supplierFileBase: `${cleanPartySlug || "Supplier"}_Packing_List_${refSlug}`
+      };
+
+      previewMetaCount.textContent = `${rollCount} Rolls | ${obdCount} OBDs | ${sortedMaterials.length} Materials`;
+      previewShell.style.display = "block";
+      quickPrintBtn.disabled = false;
+
+      const warnings = [];
+      if (missingTOs.length > 0) {
+        warnings.push(`TO Number(s) not found in active File 2: ${missingTOs.join(", ")}`);
+      }
+      if (missingOBDs.size > 0) {
+        warnings.push(`D.Bin / OBD(s) not found in File 1: ${[...missingOBDs].join(", ")}`);
+      }
+      if (warnings.length > 0) {
+        showAlert(warnBox, warnings.join(" | "));
+      }
+    });
+
+    // --- Print Active Sheet ---
+    function printActiveSheet() {
+      if (!lastReportData) return;
+      window.print();
+    }
+    printActiveBtn.addEventListener("click", printActiveSheet);
+    quickPrintBtn.addEventListener("click", printActiveSheet);
+
+    // =====================================================
+    // VECTOR PDF GENERATION (jsPDF + AutoTable) + SAVE LOCATION PICKER
+    // =====================================================
+    async function generateReportPdf(type, btnEl) {
+      if (!lastReportData) return;
+      if (typeof window.jspdf === "undefined" || typeof window.jspdf.jsPDF === "undefined") {
+        showAlert(warnBox, "PDF library failed to load (check internet). Use 'Print Current' -> 'Save as PDF' instead.");
+        return;
+      }
+
+      const d = lastReportData;
+      const orientation = orientationSelect.value;
+      const isOmega = type === "omega";
+      const mainTitle = isOmega
+        ? "OMEGA LINE PACKING LIST"
+        : `${d.partyOnlyText.toUpperCase()} - SUPPLIER PACKING LIST`;
+      const filename = isOmega ? d.omegaFileBase : d.supplierFileBase;
+
+      btnEl.disabled = true;
+      const oldHTML = btnEl.innerHTML;
+      btnEl.textContent = "Preparing PDF...";
+
+      try {
+        const { jsPDF } = window.jspdf;
+        const doc = new jsPDF({
+          orientation: orientation,
+          unit: "mm",
+          format: "a4"
+        });
+
+        const pageWidth = doc.internal.pageSize.getWidth();
+        const pageHeight = doc.internal.pageSize.getHeight();
+        const marginX = 8;
+        const usableWidth = pageWidth - marginX * 2;
+        let curY = 8;
+
+        // 1. Main Title Box
+        doc.setDrawColor(0, 0, 0);
+        doc.setLineWidth(0.3);
+        doc.setFillColor(226, 232, 240);
+        doc.rect(marginX, curY, usableWidth, 7, "FD");
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(11);
+        doc.setTextColor(0, 0, 0);
+        doc.text(mainTitle, pageWidth / 2, curY + 4.8, { align: "center" });
+        curY += 7;
+
+        // 2. Subheading Box
+        doc.setFillColor(248, 250, 252);
+        doc.rect(marginX, curY, usableWidth, 5.5, "FD");
+        doc.setFontSize(8.5);
+        doc.text(d.partyLocationText, pageWidth / 2, curY + 3.9, { align: "center" });
+        curY += 5.5;
+
+        // 3. Dispatch Meta Banner
+        const metaParts = [
+          d.dateVal,
+          d.timeVal,
+          `${d.rollCount} roll`,
+          `${d.obdPadded} OBD`,
+          `Total Qty: ${formatQty(d.useTotalQty)}`
+        ];
+        if (d.refVal) metaParts.push(`Ref: ${d.refVal}`);
+        const metaText = `${d.partyLocationText}   |   ${metaParts.join("   |   ")}`;
+
+        doc.setFontSize(8);
+        const wrappedMeta = doc.splitTextToSize(metaText, usableWidth - 4);
+        const bannerHeight = Math.max(6, wrappedMeta.length * 4 + 2.5);
+        doc.setFillColor(248, 250, 252);
+        doc.rect(marginX, curY, usableWidth, bannerHeight, "FD");
+        doc.text(wrappedMeta, marginX + 2, curY + 4.2);
+        curY += bannerHeight + 3;
+
+        // 4. Material Summary Table (with TO Number, OBD Number, BOI Number)
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(8);
+        doc.text("MATERIAL SUMMARY", marginX, curY + 2.5);
+        curY += 3.5;
+
+        const matBody = d.sortedMaterials.map(m => {
+          const matTotal = m.huQty > 0 ? m.huQty : m.toQty;
+          const { toText, obdText, boiText } = getMaterialToObdBoiStrings(m);
+          return [
+            m.material,
+            `${m.rolls} roll`,
+            formatQty(matTotal),
+            toText || "-",
+            obdText || "-",
+            boiText || ""
+          ];
+        });
+
+        matBody.push([
+          `Total (${d.sortedMaterials.length} Materials)`,
+          `${d.rollCount} roll`,
+          formatQty(d.useTotalQty),
+          "",
+          "",
+          ""
+        ]);
+
+        const matTotalIdx = matBody.length - 1;
+
+        doc.autoTable({
+          startY: curY,
+          margin: { left: marginX, right: marginX, top: 8, bottom: 10 },
+          theme: "grid",
+          head: [["Material Code", "Roll Count", "Total Quantity", "TO Number", "OBD Number", "BOI Number"]],
+          body: matBody,
+          styles: {
+            font: "helvetica",
+            fontSize: 7.5,
+            textColor: [0, 0, 0],
+            lineColor: [0, 0, 0],
+            lineWidth: 0.2,
+            cellPadding: 1.4,
+            valign: "middle"
+          },
+          headStyles: {
+            fillColor: [226, 232, 240],
+            textColor: [0, 0, 0],
+            fontStyle: "bold"
+          },
+          columnStyles: {
+            0: { cellWidth: "auto" },
+            1: { halign: "right", cellWidth: 18 },
+            2: { halign: "right", cellWidth: 22 },
+            3: { cellWidth: "auto" },
+            4: { cellWidth: "auto" },
+            5: { cellWidth: "auto" }
+          },
+          didParseCell: (data) => {
+            if (data.section === "body" && data.row.index === matTotalIdx) {
+              data.cell.styles.fontStyle = "bold";
+              data.cell.styles.fillColor = [241, 245, 249];
+            }
+          }
+        });
+
+        // 5. Packing List Detail Table
+        const detailStartY = doc.lastAutoTable.finalY + 4;
+        let detailHead = [];
+        let detailBody = [];
+        const checkedRowIndices = new Set();
+        const blankRowIndices = new Set();
+        const subtotalRowIndices = new Set();
+
+        if (isOmega) {
+          detailHead = [[
+            "TO Num", "TO Item", "Material", "S.Typ", "S.Bin",
+            "HU", "TO quantity", "CHECK", "D.Bin", "HU quantity"
+          ]];
+
+          let prevSBin = null;
+          for (let i = 0; i < d.omegaRows.length; i++) {
+            const r = d.omegaRows[i];
+            if (i > 0 && r.sBin !== prevSBin) {
+              blankRowIndices.add(detailBody.length);
+              detailBody.push(["", "", "", "", "", "", "", "", "", ""]);
+            }
+            prevSBin = r.sBin;
+            if (isCheckedX(r.check)) {
+              checkedRowIndices.add(detailBody.length);
+            }
+            detailBody.push([
+              r.toNum,
+              r.toItem,
+              r.material,
+              r.sTyp,
+              r.sBin,
+              r.hu,
+              r.toQtyRaw,
+              r.check,
+              r.dBin,
+              r.huQtyRaw
+            ]);
+          }
+        } else {
+          detailHead = [[
+            "TO Num", "TO Item", "Material", "S.Typ", "HU",
+            "TO quantity", "CHECK", "D.Bin", "HU quantity", "Batch"
+          ]];
+
+          let groupRolls = 0;
+          let groupToQty = 0;
+          let groupHuQty = 0;
+          let hasToQty = false;
+          let hasHuQty = false;
+
+          for (let i = 0; i < d.supplierRows.length; i++) {
+            const r = d.supplierRows[i];
+            if (isCheckedX(r.check)) {
+              checkedRowIndices.add(detailBody.length);
+            }
+            detailBody.push([
+              r.toNum,
+              r.toItem,
+              r.material,
+              r.sTyp,
+              r.hu,
+              r.toQtyRaw,
+              r.check,
+              r.dBin,
+              r.huQtyRaw,
+              r.batch || ""
+            ]);
+
+            groupRolls += 1;
+            groupToQty += r.toQtyNum;
+            groupHuQty += r.huQtyNum;
+            if (String(r.toQtyRaw ?? "").trim() !== "") hasToQty = true;
+            if (String(r.huQtyRaw ?? "").trim() !== "") hasHuQty = true;
+
+            const isLastInGroup = (i === d.supplierRows.length - 1) || (d.supplierRows[i + 1].material !== r.material);
+            if (isLastInGroup) {
+              subtotalRowIndices.add(detailBody.length);
+              detailBody.push([
+                "Mat Total",
+                "",
+                r.material || "(No Material)",
+                "",
+                `${groupRolls} roll`,
+                hasToQty ? formatQty(groupToQty) : "",
+                "",
+                "",
+                hasHuQty ? formatQty(groupHuQty) : "",
+                ""
+              ]);
+              groupRolls = 0;
+              groupToQty = 0;
+              groupHuQty = 0;
+              hasToQty = false;
+              hasHuQty = false;
+            }
+          }
+        }
+
+        const detailColStyles = isOmega
+          ? {
+              1: { halign: "center" },
+              3: { halign: "center" },
+              6: { halign: "right" },
+              7: { halign: "center" },
+              9: { halign: "right" }
+            }
+          : {
+              1: { halign: "center" },
+              3: { halign: "center" },
+              5: { halign: "right" },
+              6: { halign: "center" },
+              8: { halign: "right" }
+            };
+
+        doc.autoTable({
+          startY: detailStartY,
+          margin: { left: marginX, right: marginX, top: 8, bottom: 10 },
+          theme: "grid",
+          showHead: "everyPage",
+          rowPageBreak: "avoid",
+          head: detailHead,
+          body: detailBody,
+          styles: {
+            font: "helvetica",
+            fontSize: orientation === "landscape" ? 7.8 : 7,
+            textColor: [0, 0, 0],
+            lineColor: [0, 0, 0],
+            lineWidth: 0.2,
+            cellPadding: 1.2,
+            valign: "middle"
+          },
+          headStyles: {
+            fillColor: [217, 217, 217],
+            textColor: [0, 0, 0],
+            fontStyle: "bold"
+          },
+          columnStyles: detailColStyles,
+          didParseCell: (data) => {
+            if (data.section === "body") {
+              const rowIdx = data.row.index;
+              if (blankRowIndices.has(rowIdx)) {
+                data.cell.styles.minCellHeight = 2.8;
+                data.cell.styles.cellPadding = 0.2;
+                data.cell.styles.fillColor = [255, 255, 255];
+              } else if (subtotalRowIndices.has(rowIdx)) {
+                data.cell.styles.fontStyle = "bold";
+                data.cell.styles.fillColor = [226, 232, 240];
+              } else if (checkedRowIndices.has(rowIdx)) {
+                data.cell.styles.fontStyle = "bold";
+              }
+            }
+          }
+        });
+
+        // Add subtle Page X of Y footer
+        const totalPages = doc.internal.getNumberOfPages();
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(7.5);
+        doc.setTextColor(80, 80, 80);
+        for (let p = 1; p <= totalPages; p++) {
+          doc.setPage(p);
+          doc.text(`Page ${p} of ${totalPages}`, pageWidth - marginX, pageHeight - 4, { align: "right" });
+        }
+
+        const pdfBlob = doc.output("blob");
+        await saveBlobWithLocationPicker(pdfBlob, `${filename}.pdf`, [
+          {
+            description: "PDF Document",
+            accept: { "application/pdf": [".pdf"] }
+          }
+        ]);
+      } catch (err) {
+        showAlert(errorBox, "PDF Error: " + err.message);
+      } finally {
+        btnEl.disabled = false;
+        btnEl.innerHTML = oldHTML;
+      }
+    }
+
+    pdfOmegaBtn.addEventListener("click", () => {
+      if (!lastReportData) return;
+      if (activeReportTab !== "omega") switchReportTab("omega");
+      generateReportPdf("omega", pdfOmegaBtn);
+    });
+
+    pdfSupplierBtn.addEventListener("click", () => {
+      if (!lastReportData) return;
+      if (activeReportTab !== "supplier") switchReportTab("supplier");
+      generateReportPdf("supplier", pdfSupplierBtn);
+    });
+
+    // =====================================================
+    // EXCEL (.xlsx) EXPORT WITH 2 SEPARATE SHEETS + BOLD ROWS + SUBTOTAL ROWS + SAVE LOCATION PICKER
+    // =====================================================
+    const XL_BORDER = {
+      top: { style: "thin", color: { rgb: "000000" } },
+      bottom: { style: "thin", color: { rgb: "000000" } },
+      left: { style: "thin", color: { rgb: "000000" } },
+      right: { style: "thin", color: { rgb: "000000" } }
+    };
+
+    function styleExcelCell(ws, r, c, styleObj, forceText) {
+      const addr = XLSX.utils.encode_cell({ r, c });
+      if (!ws[addr]) {
+        ws[addr] = { t: "s", v: "" };
+      }
+      if (forceText && ws[addr].v !== "") {
+        ws[addr].t = "s";
+        ws[addr].v = String(ws[addr].v);
+      }
+      ws[addr].s = styleObj;
+    }
+
+    function buildMaterialSummarySheet(d, titleText) {
+      const aoa = [];
+      aoa.push([titleText]);
+      aoa.push([
+        "Supplier / Location", d.partyLocationText,
+        "Date", d.dateVal,
+        "Time", d.timeVal,
+        "Rolls", `${d.rollCount} roll`,
+        "OBDs", d.obdPadded,
+        "Total Qty", d.useTotalQty,
+        ...(d.refVal ? ["Ref", d.refVal] : [])
+      ]);
+      aoa.push([]);
+      aoa.push(["MATERIAL SUMMARY"]);
+
+      const headerRowIdx = aoa.length;
+      aoa.push([
+        "Material Code",
+        "Roll Count",
+        "Total Quantity",
+        "TO Number",
+        "OBD Number",
+        "BOI Number"
+      ]);
+
+      const dataStartIdx = aoa.length;
+      for (const m of d.sortedMaterials) {
+        const matTotal = m.huQty > 0 ? m.huQty : m.toQty;
+        const { toText, obdText, boiText } = getMaterialToObdBoiStrings(m);
+        aoa.push([
+          String(m.material),
+          m.rolls,
+          matTotal,
+          toText || "-",
+          obdText || "-",
+          boiText || ""
+        ]);
+      }
+
+      const totalRowIdx = aoa.length;
+      aoa.push([
+        `Total (${d.sortedMaterials.length} Materials)`,
+        d.rollCount,
+        d.useTotalQty,
+        "",
+        "",
+        ""
+      ]);
+
+      const ws = XLSX.utils.aoa_to_sheet(aoa);
+
+      // Style title & banner
+      styleExcelCell(ws, 0, 0, {
+        font: { name: "Arial", sz: 13, bold: true },
+        fill: { fgColor: { rgb: "E2E8F0" } }
+      }, true);
+
+      styleExcelCell(ws, 3, 0, {
+        font: { name: "Arial", sz: 10, bold: true }
+      }, true);
+
+      // Header styling
+      for (let c = 0; c <= 5; c++) {
+        styleExcelCell(ws, headerRowIdx, c, {
+          font: { name: "Arial", sz: 10, bold: true },
+          fill: { fgColor: { rgb: "E2E8F0" } },
+          border: XL_BORDER,
+          alignment: {
+            vertical: "center",
+            horizontal: (c === 1 || c === 2) ? "right" : "left"
+          }
+        }, false);
+      }
+
+      // Data row styling & force text on Material, TO, OBD, BOI
+      for (let r = dataStartIdx; r < totalRowIdx; r++) {
+        for (let c = 0; c <= 5; c++) {
+          const isTextCol = (c === 0 || c === 3 || c === 4 || c === 5);
+          styleExcelCell(ws, r, c, {
+            font: { name: "Arial", sz: 10 },
+            border: XL_BORDER,
+            alignment: {
+              vertical: "center",
+              horizontal: (c === 1 || c === 2) ? "right" : "left",
+              wrapText: (c >= 3)
+            }
+          }, isTextCol);
+        }
+      }
+
+      // Total row styling
+      for (let c = 0; c <= 5; c++) {
+        styleExcelCell(ws, totalRowIdx, c, {
+          font: { name: "Arial", sz: 10, bold: true },
+          fill: { fgColor: { rgb: "F1F5F9" } },
+          border: XL_BORDER,
+          alignment: {
+            vertical: "center",
+            horizontal: (c === 1 || c === 2) ? "right" : "left"
+          }
+        }, false);
+      }
+
+      ws["!cols"] = [
+        { wch: 24 }, // Material Code
+        { wch: 13 }, // Roll Count
+        { wch: 15 }, // Total Quantity
+        { wch: 28 }, // TO Number
+        { wch: 28 }, // OBD Number
+        { wch: 26 }  // BOI Number
+      ];
+
+      return ws;
+    }
+
+    function buildDetailSheet(headers, rowsData, textColIndices, numRightColIndices, centerColIndices) {
+      const aoa = [headers];
+      const boldRowSet = new Set();
+      const blankRowSet = new Set();
+      const subtotalRowSet = new Set();
+
+      rowsData.forEach((item) => {
+        const rowIdx = aoa.length;
+        if (item.isBlank) {
+          blankRowSet.add(rowIdx);
+        } else {
+          if (item.isBold) boldRowSet.add(rowIdx);
+          if (item.isSubtotal) subtotalRowSet.add(rowIdx);
+        }
+        aoa.push(item.cells);
+      });
+
+      const ws = XLSX.utils.aoa_to_sheet(aoa);
+      const colCount = headers.length;
+
+      // Style header row
+      for (let c = 0; c < colCount; c++) {
+        const horiz = numRightColIndices.has(c) ? "right" : (centerColIndices.has(c) ? "center" : "left");
+        styleExcelCell(ws, 0, c, {
+          font: { name: "Arial", sz: 10, bold: true },
+          fill: { fgColor: { rgb: "D9D9D9" } },
+          border: XL_BORDER,
+          alignment: { vertical: "center", horizontal: horiz }
+        }, false);
+      }
+
+      // Style detail rows
+      for (let r = 1; r < aoa.length; r++) {
+        const isBold = boldRowSet.has(r);
+        const isBlank = blankRowSet.has(r);
+        const isSubtotal = subtotalRowSet.has(r);
+
+        for (let c = 0; c < colCount; c++) {
+          const horiz = numRightColIndices.has(c) ? "right" : (centerColIndices.has(c) ? "center" : "left");
+          const forceText = !isBlank && textColIndices.has(c);
+          const cellStyle = {
+            font: { name: "Arial", sz: 10, bold: isBold || isSubtotal },
+            border: XL_BORDER,
+            alignment: { vertical: "center", horizontal: horiz }
+          };
+          if (isSubtotal) {
+            cellStyle.fill = { fgColor: { rgb: "E2E8F0" } };
+          }
+          styleExcelCell(ws, r, c, cellStyle, forceText);
+        }
+      }
+
+      return ws;
+    }
+
+    async function saveWorkbookWithPicker(wb, baseFilename, btnEl) {
+      btnEl.disabled = true;
+      const oldHTML = btnEl.innerHTML;
+      btnEl.textContent = "Preparing Excel...";
+      try {
+        const wbout = XLSX.write(wb, { bookType: "xlsx", type: "array" });
+        const excelBlob = new Blob([wbout], {
+          type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        });
+        await saveBlobWithLocationPicker(excelBlob, `${baseFilename}.xlsx`, [
+          {
+            description: "Excel Workbook",
+            accept: {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": [".xlsx"]
+            }
+          }
+        ]);
+      } catch (err) {
+        showAlert(errorBox, "Excel Error: " + err.message);
+      } finally {
+        btnEl.disabled = false;
+        btnEl.innerHTML = oldHTML;
+      }
+    }
+
+    // Export 1: Omega Line Packing List Excel (.xlsx) -> 2 Sheets
+    excelOmegaBtn.addEventListener("click", async () => {
+      if (!lastReportData) return;
+      if (typeof XLSX === "undefined") {
+        showAlert(errorBox, "Excel library failed to load. Please check your internet connection.");
+        return;
+      }
+
+      const d = lastReportData;
+      const wsSummary = buildMaterialSummarySheet(d, "OMEGA LINE PACKING LIST - MATERIAL SUMMARY");
+
+      const detailRows = [];
+      let prevSBin = null;
+      for (let i = 0; i < d.omegaRows.length; i++) {
+        const r = d.omegaRows[i];
+        if (i > 0 && r.sBin !== prevSBin) {
+          detailRows.push({
+            isBlank: true,
+            isBold: false,
+            cells: ["", "", "", "", "", "", "", "", "", ""]
+          });
+        }
+        prevSBin = r.sBin;
+
+        detailRows.push({
+          isBlank: false,
+          isBold: isCheckedX(r.check),
+          cells: [
+            r.toNum,
+            r.toItem,
+            r.material,
+            r.sTyp,
+            r.sBin,
+            r.hu,
+            r.toQtyRaw ? r.toQtyNum : "",
+            r.check,
+            r.dBin,
+            r.huQtyRaw ? r.huQtyNum : ""
+          ]
+        });
+      }
+
+      const wsDetail = buildDetailSheet(
+        ["TO Num", "TO Item", "Material", "S.Typ", "S.Bin", "HU", "TO quantity", "CHECK", "D.Bin", "HU quantity"],
+        detailRows,
+        new Set([0, 1, 2, 3, 4, 5, 7, 8]),
+        new Set([6, 9]),
+        new Set([1, 3, 7])
+      );
+
+      wsDetail["!cols"] = [
+        { wch: 14 }, // TO Num
+        { wch: 9 },  // TO Item
+        { wch: 22 }, // Material
+        { wch: 8 },  // S.Typ
+        { wch: 14 }, // S.Bin
+        { wch: 20 }, // HU
+        { wch: 13 }, // TO quantity
+        { wch: 9 },  // CHECK
+        { wch: 14 }, // D.Bin
+        { wch: 13 }  // HU quantity
+      ];
+
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, wsSummary, "Material Summary");
+      XLSX.utils.book_append_sheet(wb, wsDetail, "Omega Line Packing List");
+      await saveWorkbookWithPicker(wb, d.omegaFileBase, excelOmegaBtn);
+    });
+
+    // Export 2: Supplier Packing List Excel (.xlsx) -> 2 Sheets (with Material Total Row)
+    excelSupplierBtn.addEventListener("click", async () => {
+      if (!lastReportData) return;
+      if (typeof XLSX === "undefined") {
+        showAlert(errorBox, "Excel library failed to load. Please check your internet connection.");
+        return;
+      }
+
+      const d = lastReportData;
+      const wsSummary = buildMaterialSummarySheet(
+        d,
+        `${d.partyOnlyText.toUpperCase()} - SUPPLIER PACKING LIST (MATERIAL SUMMARY)`
+      );
+
+      const detailRows = [];
+      let groupRolls = 0;
+      let groupToQty = 0;
+      let groupHuQty = 0;
+      let hasToQty = false;
+      let hasHuQty = false;
+
+      for (let i = 0; i < d.supplierRows.length; i++) {
+        const r = d.supplierRows[i];
+        detailRows.push({
+          isBlank: false,
+          isBold: isCheckedX(r.check),
+          isSubtotal: false,
+          cells: [
+            r.toNum,
+            r.toItem,
+            r.material,
+            r.sTyp,
+            r.hu,
+            r.toQtyRaw ? r.toQtyNum : "",
+            r.check,
+            r.dBin,
+            r.huQtyRaw ? r.huQtyNum : "",
+            r.batch ? String(r.batch) : ""
+          ]
+        });
+
+        groupRolls += 1;
+        groupToQty += r.toQtyNum;
+        groupHuQty += r.huQtyNum;
+        if (String(r.toQtyRaw ?? "").trim() !== "") hasToQty = true;
+        if (String(r.huQtyRaw ?? "").trim() !== "") hasHuQty = true;
+
+        const isLastInGroup = (i === d.supplierRows.length - 1) || (d.supplierRows[i + 1].material !== r.material);
+        if (isLastInGroup) {
+          detailRows.push({
+            isBlank: false,
+            isBold: true,
+            isSubtotal: true,
+            cells: [
+              "Mat Total",
+              "",
+              r.material || "(No Material)",
+              "",
+              `${groupRolls} roll`,
+              hasToQty ? groupToQty : "",
+              "",
+              "",
+              hasHuQty ? groupHuQty : "",
+              ""
+            ]
+          });
+          groupRolls = 0;
+          groupToQty = 0;
+          groupHuQty = 0;
+          hasToQty = false;
+          hasHuQty = false;
+        }
+      }
+
+      const wsDetail = buildDetailSheet(
+        ["TO Num", "TO Item", "Material", "S.Typ", "HU", "TO quantity", "CHECK", "D.Bin", "HU quantity", "Batch"],
+        detailRows,
+        new Set([0, 1, 2, 3, 4, 6, 7, 9]),
+        new Set([5, 8]),
+        new Set([1, 3, 6])
+      );
+
+      wsDetail["!cols"] = [
+        { wch: 14 }, // TO Num
+        { wch: 9 },  // TO Item
+        { wch: 22 }, // Material
+        { wch: 8 },  // S.Typ
+        { wch: 20 }, // HU
+        { wch: 13 }, // TO quantity
+        { wch: 9 },  // CHECK
+        { wch: 14 }, // D.Bin
+        { wch: 13 }, // HU quantity
+        { wch: 16 }  // Batch
+      ];
+
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, wsSummary, "Material Summary");
+      XLSX.utils.book_append_sheet(wb, wsDetail, "Supplier Packing List");
+      await saveWorkbookWithPicker(wb, d.supplierFileBase, excelSupplierBtn);
+    });
+  </script>
+</body>
+</html>
