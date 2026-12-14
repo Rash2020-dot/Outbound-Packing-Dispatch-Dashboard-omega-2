@@ -1280,7 +1280,7 @@
         </div>
         <div>
           <h1>Outbound Packing &amp; Dispatch Dashboard</h1>
-          <p>File 1 (Delivery) &harr; File 2 (D.Bin) &bull; OMEGA 2 Filter &bull; TO / OBD / BOI Mapping &amp; Dual Reports</p>
+          <p>File 1 (OUTBOUND) &bull; File 2 (ZISR_SPLIT) &bull; File 3 (OPEN TO / Batch) &bull; OMEGA 2 Filter &amp; Dual Reports</p>
         </div>
       </div>
 
@@ -1291,7 +1291,11 @@
         </div>
         <div class="status-pill" id="topPill2">
           <span class="dot"></span>
-          <span>File 2: Waiting</span>
+          <span>ZISR_SPLIT: Waiting</span>
+        </div>
+        <div class="status-pill" id="topPill3">
+          <span class="dot"></span>
+          <span>OPEN TO: Waiting</span>
         </div>
         <div class="status-pill indigo clickable" id="topPillOmega2" title="Click to manage or import OMEGA 2 Material Short Codes">
           <span class="dot"></span>
@@ -1327,8 +1331,19 @@
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
           </div>
           <div class="dz-info">
-            <div class="dz-title">2. OPEN TO REPORT (.xlsx / .csv)</div>
-            <div class="dz-sub" id="file2Status">TO Num, TO Item, S.Typ, Material, S.Bin, HU, D.Bin, Qty, BATCH NO</div>
+            <div class="dz-title">2. ZISR_SPLIT File (.xlsx / .csv)</div>
+            <div class="dz-sub" id="file2Status">TO Num, TO Item, S.Typ, Material, S.Bin, HU, D.Bin, Qty</div>
+          </div>
+        </div>
+
+        <div class="dropzone" id="dropFile3">
+          <input type="file" id="file3Input" accept=".xlsx,.xls,.csv,.xlsb" />
+          <div class="dz-icon">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+          </div>
+          <div class="dz-info">
+            <div class="dz-title">3. OPEN TO Batch File (.xlsx / .csv)</div>
+            <div class="dz-sub" id="file3Status">Transfer Order Number, Transfer order item, Batch</div>
           </div>
         </div>
       </div>
@@ -1668,10 +1683,13 @@
     let omega2Codes = loadSavedOmega2Codes();
     let file1Map = new Map();
     let file2RawRows = [];
-    let file2HasBatchCol = false;
     let file2Rows = [];
+    let file2RawToCountMap = new Map();
+    let file2RawNormToCountMap = new Map();
     let file2ToCountMap = new Map();
     let file2NormToCountMap = new Map();
+    let file3BatchByToItem = new Map();
+    let file3BatchesByTo = new Map();
     let boiByPairMap = new Map(); // Key: `${normToNum(toNum)}||${obd}` -> BOI string
     let activeReportTab = "omega";
     let lastReportData = null;
@@ -1679,12 +1697,16 @@
     // DOM References
     const file1Input = document.getElementById("file1Input");
     const file2Input = document.getElementById("file2Input");
+    const file3Input = document.getElementById("file3Input");
     const dropFile1 = document.getElementById("dropFile1");
     const dropFile2 = document.getElementById("dropFile2");
+    const dropFile3 = document.getElementById("dropFile3");
     const file1Status = document.getElementById("file1Status");
     const file2Status = document.getElementById("file2Status");
+    const file3Status = document.getElementById("file3Status");
     const topPill1 = document.getElementById("topPill1");
     const topPill2 = document.getElementById("topPill2");
+    const topPill3 = document.getElementById("topPill3");
     const topPillOmega2 = document.getElementById("topPillOmega2");
     const omega2PillText = document.getElementById("omega2PillText");
 
@@ -1861,9 +1883,19 @@
     function applyOmega2FilterToFile2() {
       if (file2RawRows.length === 0) {
         file2Rows = [];
+        file2RawToCountMap = new Map();
+        file2RawNormToCountMap = new Map();
         file2ToCountMap = new Map();
         file2NormToCountMap = new Map();
         return;
+      }
+
+      file2RawToCountMap = new Map();
+      file2RawNormToCountMap = new Map();
+      for (const item of file2RawRows) {
+        file2RawToCountMap.set(item.toNum, (file2RawToCountMap.get(item.toNum) || 0) + 1);
+        const normalizedTo = normToNum(item.toNum);
+        file2RawNormToCountMap.set(normalizedTo, (file2RawNormToCountMap.get(normalizedTo) || 0) + 1);
       }
 
       if (omega2FilterToggle.checked) {
@@ -1885,7 +1917,7 @@
 
       if (file2RawRows.length > 0) {
         topPill2.classList.add("ready");
-        topPill2.innerHTML = `<span class="dot"></span><span>File 2: ${file2ToCountMap.size} TOs (${file2Rows.length} rows)</span>`;
+        topPill2.innerHTML = `<span class="dot"></span><span>ZISR_SPLIT: ${file2RawToCountMap.size} TOs (${file2Rows.length} active rows)</span>`;
       }
 
       renderSupplierDashboard();
@@ -2212,18 +2244,12 @@
       }
     }
 
-    // Handle File 2 (OPEN TO REPORT)
+    // Handle File 2 (ZISR_SPLIT TO data)
     async function handleFile2(file) {
       clearAlerts();
       try {
         const rows = await readExcelFile(file);
         file2RawRows = [];
-        file2HasBatchCol = rows.some(r =>
-          Object.keys(r).some(k => {
-            const lk = k.trim().toLowerCase();
-            return lk === "batch no" || lk === "batch" || lk.includes("batch no");
-          })
-        );
 
         for (const r of rows) {
           const toNum = getCol(r, ["TO Num", "TO Number"]);
@@ -2255,13 +2281,73 @@
         dropFile2.classList.remove("loaded");
         file2Status.textContent = "Error loading file";
         topPill2.classList.remove("ready");
-        topPill2.innerHTML = `<span class="dot"></span><span>File 2: Error</span>`;
-        showAlert(errorBox, "File 2 Error: " + err.message);
+        topPill2.innerHTML = `<span class="dot"></span><span>ZISR_SPLIT: Error</span>`;
+        showAlert(errorBox, "ZISR_SPLIT Error: " + err.message);
+      }
+    }
+
+    async function handleFile3(file) {
+      clearAlerts();
+      try {
+        const rows = await readExcelFile(file);
+        const headerRow = rows.find(row => row && Object.keys(row).length > 0);
+        if (!headerRow) {
+          throw new Error("The OPEN TO batch file is empty.");
+        }
+
+        const headers = Object.keys(headerRow).map(header => header.trim().toLowerCase());
+        const hasTransferOrderNumber = headers.some(header =>
+          ["transfer order number", "to num", "to number"].includes(header)
+        );
+        const hasBatch = headers.some(header =>
+          ["batch", "batch no", "batch number"].includes(header)
+        );
+        if (!hasTransferOrderNumber || !hasBatch) {
+          throw new Error("The OPEN TO batch file must contain 'Transfer Order Number' and 'Batch' columns.");
+        }
+
+        const nextBatchByToItem = new Map();
+        const nextBatchesByTo = new Map();
+        let batchRowCount = 0;
+
+        for (const row of rows) {
+          const toNum = getCol(row, ["Transfer Order Number", "TO Num", "TO Number"]);
+          const batch = getCol(row, ["Batch", "Batch No", "Batch Number"]);
+          if (!toNum || !batch) continue;
+
+          const toItem = getCol(row, ["Transfer order item", "Transfer Order Item", "TO Item", "TO It"]);
+          const toKey = normToNum(toNum);
+          const itemKey = `${toKey}||${normToNum(toItem)}`;
+
+          if (!nextBatchByToItem.has(itemKey)) nextBatchByToItem.set(itemKey, new Set());
+          nextBatchByToItem.get(itemKey).add(batch);
+          if (!nextBatchesByTo.has(toKey)) nextBatchesByTo.set(toKey, new Set());
+          nextBatchesByTo.get(toKey).add(batch);
+          batchRowCount++;
+        }
+
+        if (batchRowCount === 0) {
+          throw new Error("No rows with both Transfer Order Number and Batch were found in the OPEN TO file.");
+        }
+
+        file3BatchByToItem = nextBatchByToItem;
+        file3BatchesByTo = nextBatchesByTo;
+        dropFile3.classList.add("loaded");
+        file3Status.textContent = `${file.name} (${batchRowCount} batch rows / ${nextBatchesByTo.size} TOs)`;
+        topPill3.classList.add("ready");
+        topPill3.innerHTML = `<span class="dot"></span><span>OPEN TO: ${nextBatchesByTo.size} TOs</span>`;
+      } catch (err) {
+        dropFile3.classList.remove("loaded");
+        file3Status.textContent = "Error loading OPEN TO batch file";
+        topPill3.classList.remove("ready");
+        topPill3.innerHTML = `<span class="dot"></span><span>OPEN TO: Error</span>`;
+        showAlert(errorBox, "OPEN TO batch file Error: " + err.message);
       }
     }
 
     setupDropzone(dropFile1, file1Input, handleFile1);
     setupDropzone(dropFile2, file2Input, handleFile2);
+    setupDropzone(dropFile3, file3Input, handleFile3);
 
     function parseNumeric(val) {
       if (!val) return 0;
@@ -2290,6 +2376,19 @@
       }
       if (!set || set.size === 0) return "";
       return [...set].join(", ");
+    }
+
+    function lookupBatchFromSplit(toNum, toItem) {
+      const toKey = normToNum(toNum);
+      if (!toKey) return "";
+
+      if (toItem) {
+        const itemBatches = file3BatchByToItem.get(`${toKey}||${normToNum(toItem)}`);
+        if (itemBatches && itemBatches.size > 0) return [...itemBatches].join(", ");
+      }
+
+      const toBatches = file3BatchesByTo.get(toKey);
+      return toBatches && toBatches.size > 0 ? [...toBatches].join(", ") : "";
     }
 
     // --- TO -> OBD Pairs & BOI Entry Management ---
@@ -2324,7 +2423,7 @@
 
       const pairs = getSelectedToObdPairs(selectedTOs);
       if (pairs.length === 0) {
-        boiEntryBody.innerHTML = `<tr><td colspan="3" class="boi-empty-hint">No matching TO / OBD rows found in active File 2.</td></tr>`;
+        boiEntryBody.innerHTML = `<tr><td colspan="3" class="boi-empty-hint">No matching TO / OBD rows found in ZISR_SPLIT.</td></tr>`;
         return;
       }
 
@@ -2679,15 +2778,30 @@
       const list = getEnteredToList();
       if (list.length === 0) {
         toPasteStatus.textContent = "0 TO numbers selected";
-      } else if (file2ToCountMap.size === 0) {
+      } else if (file2RawToCountMap.size === 0) {
         toPasteStatus.innerHTML = `<span><strong>${list.length}</strong> unique TO number(s) detected</span>`;
       } else {
-        const matched = list.filter(t => file2ToCountMap.has(t) || file2NormToCountMap.has(normToNum(t)));
-        const missing = list.filter(t => !file2ToCountMap.has(t) && !file2NormToCountMap.has(normToNum(t)));
+        const foundInSource = list.filter(t =>
+          file2RawToCountMap.has(t) || file2RawNormToCountMap.has(normToNum(t))
+        );
+        const includedByFilter = list.filter(t =>
+          file2ToCountMap.has(t) || file2NormToCountMap.has(normToNum(t))
+        );
+        const filteredOut = list.filter(t =>
+          (file2RawToCountMap.has(t) || file2RawNormToCountMap.has(normToNum(t))) &&
+          !file2ToCountMap.has(t) && !file2NormToCountMap.has(normToNum(t))
+        );
+        const missing = list.filter(t =>
+          !file2RawToCountMap.has(t) && !file2RawNormToCountMap.has(normToNum(t))
+        );
         let html = `<span><strong>${list.length}</strong> unique TO(s)</span>`;
-        html += `<span class="badge-ok">&bull; ${matched.length} matched in File 2</span>`;
+        html += `<span class="badge-ok">&bull; ${foundInSource.length} found in ZISR_SPLIT</span>`;
+        html += `<span class="${includedByFilter.length > 0 ? "badge-ok" : "badge-warn"}">&bull; ${includedByFilter.length} included by current filter</span>`;
+        if (filteredOut.length > 0) {
+          html += `<span class="badge-warn">&bull; ${filteredOut.length} found, but excluded by OMEGA 2 Material filter</span>`;
+        }
         if (missing.length > 0) {
-          html += `<span class="badge-warn">&bull; ${missing.length} not in active File 2 (${escapeHtml(missing.slice(0, 4).join(", "))}${missing.length > 4 ? "..." : ""})</span>`;
+          html += `<span class="badge-warn">&bull; ${missing.length} not in ZISR_SPLIT (${escapeHtml(missing.slice(0, 4).join(", "))}${missing.length > 4 ? "..." : ""})</span>`;
         }
         toPasteStatus.innerHTML = html;
       }
@@ -2777,7 +2891,7 @@
         return;
       }
       if (file2RawRows.length === 0) {
-        showAlert(errorBox, "Please upload File 2 (OPEN TO REPORT) first.");
+        showAlert(errorBox, "Please upload File 2 (ZISR_SPLIT) first.");
         return;
       }
 
@@ -2789,23 +2903,29 @@
 
       const selectedSet = new Set(selectedTOs);
       const selectedNormSet = new Set(selectedTOs.map(normToNum));
+      const sourceMatchedRows = file2RawRows.filter(r => isToSelected(r.toNum, selectedSet, selectedNormSet));
       const filtered = file2Rows.filter(r => isToSelected(r.toNum, selectedSet, selectedNormSet));
+      const filteredNormTOs = new Set(filtered.map(r => normToNum(r.toNum)));
+      const sourceNormTOs = new Set(sourceMatchedRows.map(r => normToNum(r.toNum)));
+      const missingTOs = selectedTOs.filter(t => !sourceNormTOs.has(normToNum(t)));
+      const excludedByOmegaFilterTOs = selectedTOs.filter(t =>
+        sourceNormTOs.has(normToNum(t)) && !filteredNormTOs.has(normToNum(t))
+      );
 
       if (filtered.length === 0) {
-        showAlert(errorBox, "No matching OMEGA 2 rows found for the selected TO Number(s).");
+        const message = excludedByOmegaFilterTOs.length > 0
+          ? `The selected TO number(s) exist in ZISR_SPLIT, but their materials are excluded by the OMEGA 2 filter. Turn off the material filter or add the missing material prefixes to the OMEGA 2 code list.`
+          : `The selected TO number(s) were not found in ZISR_SPLIT.${missingTOs.length > 0 ? ` Missing: ${missingTOs.join(", ")}` : ""}`;
+        showAlert(errorBox, message);
         kpiGrid.style.display = "none";
         previewShell.style.display = "none";
         quickPrintBtn.disabled = true;
         return;
       }
 
-      const foundTOs = new Set(filtered.map(r => r.toNum));
-      const foundNormTOs = new Set(filtered.map(r => normToNum(r.toNum)));
-      const missingTOs = selectedTOs.filter(t => !foundTOs.has(t) && !foundNormTOs.has(normToNum(t)));
-
       const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
-      // Enrich rows with Batch from File 2 (BATCH NO) + gather summaries
+      // Prefer a batch in ZISR_SPLIT, then OPEN TO, then the OUTBOUND fallback.
       const uniqueOBDs = new Set();
       const uniquePartyNames = new Set();
       const uniquePartyLocations = new Set();
@@ -2864,7 +2984,7 @@
 
         return {
           ...row,
-          batch: file2HasBatchCol ? row.batchNo : lookupBatch(row.dBin, row.material)
+          batch: row.batchNo || lookupBatchFromSplit(row.toNum, row.toItem) || lookupBatch(row.dBin, row.material)
         };
       });
 
@@ -3053,7 +3173,10 @@
 
       const warnings = [];
       if (missingTOs.length > 0) {
-        warnings.push(`TO Number(s) not found in active File 2: ${missingTOs.join(", ")}`);
+        warnings.push(`TO Number(s) not found in ZISR_SPLIT: ${missingTOs.join(", ")}`);
+      }
+      if (excludedByOmegaFilterTOs.length > 0) {
+        warnings.push(`TO Number(s) found in ZISR_SPLIT but excluded by the OMEGA 2 Material filter: ${excludedByOmegaFilterTOs.join(", ")}`);
       }
       if (missingOBDs.size > 0) {
         warnings.push(`D.Bin / OBD(s) not found in File 1: ${[...missingOBDs].join(", ")}`);
